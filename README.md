@@ -5,8 +5,8 @@
 
 A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. Designed to generate synthetic datasets for reinforcement learning research.
 
-> **Current status: Phase 1 — Core State Engine**
-> No RL, no fault injection, no actions. Just the deterministic environment.
+> **Current status: Phase 2 — Radiation Fault Injection Layer**
+> Deterministic core engine + stochastic, seed-controlled fault injection. No RL, no actions.
 
 ---
 
@@ -50,63 +50,66 @@ Battery drains
 ## Requirements
 
 - Python 3.10+
+- `numpy`
 - `pytest` (for tests only)
 
 ```bash
-pip install pytest
+pip install numpy pytest
 ```
-
-No other dependencies in Phase 1.
 
 ---
 
 ## Running the Simulation
+
+### Phase 1 — Deterministic baseline (no faults)
 
 ```python
 from stratos.environment import StratosEnv
 
 env = StratosEnv()
 history = env.run(max_steps=1000)
+print(f"Steps: {len(history) - 1}")
+print(f"Ended: {history[-1]['failure_reason']}")
+```
+
+### Phase 2 — With fault injection
+
+```python
+from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES
+
+# Use a preset intensity profile with a fixed seed for reproducibility
+env = StratosEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
+history = env.run(max_steps=1000)
 
 print(f"Steps: {len(history) - 1}")
+print(f"Faults logged: {len(env.fault_log)}")
 print(f"Ended: {history[-1]['failure_reason']}")
 ```
 
 ### Step-by-step control
 
 ```python
-env = StratosEnv()
 obs = env.reset()
-
 for _ in range(500):
     obs, done, info = env.step()
+    if info['fault_type']:
+        print(f"Step {info['step']}: {info['fault_type']} on {info['fault_subsystem']}")
     if done:
-        print(f"Failure at step {info['step']}: {info['failure_reason']}")
         break
 ```
 
-### Custom initial conditions
+### Custom radiation profile
 
 ```python
-from stratos.environment import StratosEnv, SubsystemState, StateBounds
+from stratos.environment import FaultInjector, RadiationProfile
 
-env = StratosEnv(
-    initial_state=SubsystemState(
-        battery_level=0.5,
-        temperature=0.4,
-        cpu_health=1.0,
-        communication_health=1.0,
-    ),
-    bounds=StateBounds(
-        battery_critical=0.10,
-        temperature_max=0.90,
-        cpu_min=0.15,
-        comms_min=0.10,
-    ),
-    max_steps=2000,
+profile = RadiationProfile(
+    p_seu=0.08,
+    p_latchup=0.03,
+    p_telemetry=0.10,
+    seed=42,        # fixed seed → reproducible
 )
-
-history = env.run()
+env = StratosEnv(fault_injector=FaultInjector(profile))
 ```
 
 ---
@@ -114,13 +117,15 @@ history = env.run()
 ## Running Tests
 
 ```bash
-python -m pytest tests/test_phase1.py -v
+python -m pytest tests/ -v
 ```
 
-**16 tests** covering:
-- Long-run stability (2000+ steps without crash)
-- Causal degradation (battery → temperature → CPU → comms)
-- Failure condition triggering (power, thermal, CPU, comms)
+**41 tests** (16 Phase 1 + 25 Phase 2) covering:
+- Long-run stability, causal degradation, failure triggering
+- Reproducibility under fixed seed
+- SEU, Latch-up, Telemetry Corruption fault effects
+- Intensity profile ordering (high terminates before low)
+- Full Phase 1 backward compatibility
 
 ---
 
@@ -137,20 +142,32 @@ The episode terminates when any threshold is breached:
 
 ---
 
-## Tuning Simulation Parameters
+## Radiation Intensity Profiles
 
-All coefficients are class-level constants in `StateTransition` (`state_model.py`):
+| Profile | p_seu | p_latchup | p_telemetry | Episode length (seed=42) |
+|---|---|---|---|---|
+| `"low"` | 0.01 | 0.005 | 0.02 | ~200 steps |
+| `"medium"` | 0.05 | 0.020 | 0.08 | ~120 steps |
+| `"high"` | 0.12 | 0.060 | 0.18 | ~51 steps |
+| baseline | — | — | — | 257 steps |
+
+---
+
+## Tuning Parameters
+
+**Causal transition** — class constants in `StateTransition` (`state_model.py`):
 
 ```python
-class StateTransition:
-    POWER_DRAW_RATE = 0.002        # battery drain per step
-    HEAT_GAIN = 0.030              # thermal rise rate as battery drops
-    COOLING_RATE = 0.005           # passive heat dissipation per step
-    THERMAL_STRESS_COEFFICIENT = 0.015   # CPU damage rate above safe temp
-    SAFE_TEMP_THRESHOLD = 0.55     # temp below which CPU is safe
-    COMM_DEGRADATION_COEFFICIENT = 0.020 # comms damage rate below cpu threshold
-    CPU_CRITICAL_THRESHOLD = 0.45  # cpu below which comms degrade
+POWER_DRAW_RATE = 0.002        # battery drain per step
+HEAT_GAIN = 0.030              # thermal rise as battery drops
+COOLING_RATE = 0.005           # passive heat dissipation
+THERMAL_STRESS_COEFFICIENT = 0.015   # CPU damage rate above safe temp
+SAFE_TEMP_THRESHOLD = 0.55     # temp below which CPU is unaffected
+COMM_DEGRADATION_COEFFICIENT = 0.020 # comms damage below cpu threshold
+CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
 ```
+
+**Fault injection** — fields on `RadiationProfile` (`fault_injection.py`).
 
 ---
 
@@ -159,7 +176,7 @@ class StateTransition:
 | Phase | Description | Status |
 |---|---|---|
 | 1 | Core State Engine | ✅ Done |
-| 2 | Fault Injection (SEU, Latch-up, Thermal Runaway, etc.) | 🔜 |
+| 2 | Fault Injection (SEU, Latch-up, Telemetry Corruption) | ✅ Done |
 | 3 | Noisy Telemetry & Sensor Corruption | 🔜 |
 | 4 | RL Agent Interface (`gym.Env` wrapper) | 🔜 |
 | 5 | Causal-Constrained RL & Evaluation | 🔜 |

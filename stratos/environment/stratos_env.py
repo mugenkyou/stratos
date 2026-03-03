@@ -1,14 +1,18 @@
 """
-STRATOS — Phase 1: Core State Engine
+STRATOS — Phase 1 + 2: Core State Engine + Fault Injection Layer
 stratos_env.py
 
 Main simulation environment runner. Provides a Gym-compatible reset/step
-interface without requiring gym as a dependency in Phase 1.
+interface without requiring gym as a dependency.
+
+Phase 2 additions:
+  - Optional FaultInjector plugged in at __init__
+  - Fault injection occurs before StateTransition.step() each tick
+  - _get_observation() applies telemetry noise when corruption is active
+  - History and info dict include fault metadata
 
 Future phases will:
-  - Add noisy telemetry in _get_observation()
   - Wrap this class in gym.Env
-  - Plug in fault injection before the transition step
   - Receive and apply recovery actions
 """
 
@@ -21,24 +25,22 @@ from .state_model import (
     StateBounds,
     StateTransition,
     check_failure,
+    _clamp,
 )
+from .fault_injection import FaultInjector, FaultEvent, FaultType
 
 
 class StratosEnv:
     """
     Discrete-time satellite subsystem simulation environment.
 
-    Phase 1 capabilities
-    --------------------
-    - Deterministic state evolution via causal subsystem chain
-    - Episode termination on failure conditions
-    - Full history logging for dataset generation
-    - Gym-compatible interface (reset / step)
-
-    Phase 2 hooks (not active)
-    --------------------------
-    - _get_observation() is a placeholder for noisy telemetry
-    - step() accepts an unused `action` parameter for future compatibility
+    Phase 1 + 2 capabilities
+    ------------------------
+    - Deterministic causal state evolution (Phase 1)
+    - Pluggable stochastic fault injection (Phase 2)
+    - Telemetry noise (Phase 2, observation-only)
+    - Full history logging with fault metadata
+    - Gym-compatible reset / step interface
 
     Parameters
     ----------
@@ -48,6 +50,9 @@ class StratosEnv:
         Override default failure thresholds.
     max_steps : int
         Hard upper limit on episode length (default 5000).
+    fault_injector : FaultInjector | None
+        Phase 2 fault injection engine. Pass None (default) for
+        deterministic Phase 1 behaviour.
     """
 
     def __init__(
@@ -55,10 +60,12 @@ class StratosEnv:
         initial_state: Optional[SubsystemState] = None,
         bounds: Optional[StateBounds] = None,
         max_steps: int = 5000,
+        fault_injector: Optional[FaultInjector] = None,
     ) -> None:
         self._initial_state: SubsystemState = initial_state or SubsystemState()
         self._bounds: StateBounds = bounds or StateBounds()
         self._max_steps: int = max_steps
+        self._injector: Optional[FaultInjector] = fault_injector
 
         # Runtime state (populated by reset)
         self._state: SubsystemState = SubsystemState()
@@ -77,10 +84,13 @@ class StratosEnv:
         """
         Reset the environment to initial conditions.
 
+        Resets the fault injector RNG if one is attached, ensuring
+        reproducibility under a fixed seed.
+
         Returns
         -------
         dict
-            Initial observation (true state in Phase 1).
+            Initial observation.
         """
         self._state = SubsystemState(
             battery_level=self._initial_state.battery_level,
@@ -92,43 +102,64 @@ class StratosEnv:
         self._done = False
         self._history = []
 
-        obs = self._get_observation(self._state)
-        self._log_step(obs, done=False, failure_reason="")
+        if self._injector is not None:
+            self._injector.reset()
+
+        obs = self._get_observation(self._state, fault_event=None)
+        self._log_step(obs, done=False, failure_reason="", fault_event=None)
         return obs
 
     def step(self, action=None) -> Tuple[dict, bool, dict]:
         """
         Advance the simulation by one discrete timestep.
 
+        Step sequence
+        -------------
+        1. Fault injection (Phase 2) — modifies true state before transition
+        2. Causal state transition (Phase 1)
+        3. Failure condition check
+        4. Observation generation (applies telemetry noise if active)
+        5. History logging
+
         Parameters
         ----------
         action : any, optional
-            Reserved for Phase 2 recovery actions. Ignored in Phase 1.
+            Reserved for Phase 3 recovery actions. Ignored for now.
 
         Returns
         -------
         observation : dict
-            Observed satellite telemetry (true state in Phase 1).
+            Observed satellite telemetry (may include noise if corrupted).
         done : bool
-            True if a failure condition has been triggered or max_steps reached.
+            True if a failure condition triggered or max_steps reached.
         info : dict
-            Diagnostic metadata: step number, failure_reason.
+            step, failure_reason, done, fault_type, fault_subsystem.
 
         Raises
         ------
         RuntimeError
-            If step() is called after the episode has ended without reset().
+            If called after episode end without reset().
         """
         if self._done:
             raise RuntimeError(
                 "Episode has ended. Call reset() before stepping again."
             )
 
-        # --- Transition ---
-        self._state = StateTransition.step(self._state)
         self._step_count += 1
 
-        # --- Failure check ---
+        # --- 1. Fault injection (Phase 2) ---
+        fault_event: Optional[FaultEvent] = None
+        working_state = self._state
+
+        if self._injector is not None:
+            working_state, fault_event = self._injector.sample(
+                self._state, self._step_count
+            )
+
+        # --- 2. Causal transition (Phase 1, unchanged) ---
+        self._state = StateTransition.step(working_state)
+
+        # --- 3. Failure check ---
         failed, reason = check_failure(self._state, self._bounds)
         timeout = self._step_count >= self._max_steps
         done = failed or timeout
@@ -138,34 +169,32 @@ class StratosEnv:
 
         self._done = done
 
-        obs = self._get_observation(self._state)
-        self._log_step(obs, done=done, failure_reason=reason)
+        # --- 4. Observation (telemetry noise applied here) ---
+        obs = self._get_observation(self._state, fault_event=fault_event)
+
+        # --- 5. Log ---
+        self._log_step(obs, done=done, failure_reason=reason, fault_event=fault_event)
 
         info = {
-            "step": self._step_count,
-            "failure_reason": reason,
-            "done": done,
+            "step":            self._step_count,
+            "failure_reason":  reason,
+            "done":            done,
+            "fault_type":      fault_event.fault_type.name if fault_event else None,
+            "fault_subsystem": fault_event.subsystem if fault_event else None,
         }
         return obs, done, info
 
     def run(self, max_steps: int = 1000) -> List[dict]:
         """
-        Convenience runner: execute the simulation until done or max_steps.
+        Convenience runner: execute until done or max_steps.
 
         Automatically resets before running.
-
-        Parameters
-        ----------
-        max_steps : int
-            Maximum number of steps to execute (overrides instance default
-            only for this run).
 
         Returns
         -------
         List[dict]
-            Full episode history, one dict per timestep (including step 0).
+            Full episode history (step 0 included).
         """
-        # Temporarily override max_steps for this run
         original_max = self._max_steps
         self._max_steps = max_steps
         self.reset()
@@ -177,6 +206,10 @@ class StratosEnv:
             self._max_steps = original_max
 
         return list(self._history)
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
 
     @property
     def state(self) -> SubsystemState:
@@ -198,38 +231,65 @@ class StratosEnv:
         """Whether the current episode has ended."""
         return self._done
 
+    @property
+    def fault_log(self) -> List[dict]:
+        """All fault events this episode as dicts (empty if no injector)."""
+        if self._injector is None:
+            return []
+        return [e.as_dict() for e in self._injector.fault_log]
+
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _get_observation(self, state: SubsystemState) -> dict:
+    def _get_observation(
+        self,
+        state: SubsystemState,
+        fault_event: Optional[FaultEvent] = None,
+    ) -> dict:
         """
-        Generate the observable telemetry from the true internal state.
+        Generate observable telemetry from the true internal state.
 
-        Phase 1: returns true state values (perfect telemetry).
+        If a TELEMETRY_CORRUPTION event is active this step, bounded noise
+        is sampled from the injector and added to the observation.
+        The true state (`self._state`) is never modified here.
 
-        # Phase 2: replace with noisy / corrupted telemetry per subsystem.
-        #           e.g. add Gaussian noise, apply latch-up corruption, etc.
-
-        Returns
-        -------
-        dict
-            Observation dictionary with named telemetry channels.
+        Phase 3: additional sensor model layers go here.
         """
-        return {
-            "battery_level": state.battery_level,
-            "temperature": state.temperature,
-            "cpu_health": state.cpu_health,
+        obs = {
+            "battery_level":        state.battery_level,
+            "temperature":          state.temperature,
+            "cpu_health":           state.cpu_health,
             "communication_health": state.communication_health,
         }
 
-    def _log_step(self, obs: dict, done: bool, failure_reason: str) -> None:
+        # Apply telemetry noise if injector active
+        if self._injector is not None:
+            noise = self._injector.get_telemetry_noise(self._step_count)
+            if noise is not None:
+                obs = {
+                    k: _clamp(obs[k] + noise.get(k, 0.0))
+                    for k in obs
+                }
+
+        return obs
+
+    def _log_step(
+        self,
+        obs: dict,
+        done: bool,
+        failure_reason: str,
+        fault_event: Optional[FaultEvent],
+    ) -> None:
         """Append a record to the episode history."""
         record = {
-            "step": self._step_count,
+            "step":            self._step_count,
             **obs,
-            "done": done,
-            "failure_reason": failure_reason,
+            "done":            done,
+            "failure_reason":  failure_reason,
+            "fault_type":      fault_event.fault_type.name if fault_event else None,
+            "fault_subsystem": fault_event.subsystem if fault_event else None,
+            "fault_magnitude": fault_event.magnitude if fault_event else None,
         }
         self._history.append(record)
 
@@ -238,6 +298,9 @@ class StratosEnv:
     # ------------------------------------------------------------------
 
     def __repr__(self) -> str:
+        injector_label = (
+            repr(self._injector) if self._injector else "None"
+        )
         return (
             f"StratosEnv("
             f"step={self._step_count}, "
@@ -245,5 +308,6 @@ class StratosEnv:
             f"battery={self._state.battery_level:.3f}, "
             f"temp={self._state.temperature:.3f}, "
             f"cpu={self._state.cpu_health:.3f}, "
-            f"comms={self._state.communication_health:.3f})"
+            f"comms={self._state.communication_health:.3f}, "
+            f"injector={injector_label})"
         )
