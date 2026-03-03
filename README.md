@@ -5,8 +5,8 @@
 
 A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. Designed to generate synthetic datasets for reinforcement learning research.
 
-> **Current status: Phase 2 — Radiation Fault Injection Layer**
-> Deterministic core engine + stochastic, seed-controlled fault injection. No RL, no actions.
+> **Current status: Phase 3 — Action and Intervention System**
+> Deterministic core engine + fault injection + discrete recovery actions. No RL, no reward functions.
 
 ---
 
@@ -16,13 +16,16 @@ A structured simulation framework for studying radiation-induced fault recovery 
 stratos-environment/
 ├── stratos/
 │   ├── environment/
-│   │   ├── state_model.py     # Subsystem state + causal transition equations
-│   │   └── stratos_env.py     # Environment runner (reset / step / run)
-│   └── logs/                  # Episode logs (future use)
+│   │   ├── state_model.py      # Subsystem state + causal transition equations
+│   │   ├── fault_injection.py  # Radiation fault injection (Phase 2)
+│   │   ├── actions.py          # Discrete action space (Phase 3)
+│   │   └── stratos_env.py      # Environment runner (reset / step / run)
+│   └── logs/
 ├── tests/
-│   └── test_phase1.py         # Pytest test suite
-├── context.md                 # Project context and scope notes
-└── system-arch.md             # Full system architecture
+│   ├── test_phase1.py
+│   ├── test_phase2.py
+│   └── test_phase3.py
+└── README.md
 ```
 
 ---
@@ -86,17 +89,34 @@ print(f"Faults logged: {len(env.fault_log)}")
 print(f"Ended: {history[-1]['failure_reason']}")
 ```
 
-### Step-by-step control
+### Phase 3 — With recovery actions
 
 ```python
-obs = env.reset()
-for _ in range(500):
-    obs, done, info = env.step()
-    if info['fault_type']:
-        print(f"Step {info['step']}: {info['fault_type']} on {info['fault_subsystem']}")
-    if done:
-        break
+from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES, ActionType
+
+env = StratosEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["high"]))
+
+# Simple heuristic policy
+def policy(obs):
+    if obs["temperature"] > 0.70:    return ActionType.COOLING_MODE
+    elif obs["cpu_health"] < 0.50:   return ActionType.RESET_CPU
+    elif obs["temperature"] > 0.55:  return ActionType.REDUCE_LOAD
+    return ActionType.DO_NOTHING
+
+history = env.run(max_steps=2000, policy=policy)
+print(f"Survived: {env.step_count} steps")
 ```
+
+---
+
+## Discrete Actions
+
+| Action | Battery | Temp | CPU | Comms | Best use |
+|---|---|---|---|---|---|
+| `DO_NOTHING` | — | — | — | — | No-op |
+| `REDUCE_LOAD` | −0.005 | −0.08 | +0.04 | — | Temp creeping up |
+| `RESET_CPU` | −0.015 | — | +0.20 | −0.10 | CPU critical, comms healthy |
+| `COOLING_MODE` | −0.010 | −0.12 | — | — | High temp, battery healthy |
 
 ### Custom radiation profile
 
@@ -120,12 +140,11 @@ env = StratosEnv(fault_injector=FaultInjector(profile))
 python -m pytest tests/ -v
 ```
 
-**41 tests** (16 Phase 1 + 25 Phase 2) covering:
+**71 tests** (16 Phase 1 + 25 Phase 2 + 30 Phase 3) covering:
 - Long-run stability, causal degradation, failure triggering
-- Reproducibility under fixed seed
-- SEU, Latch-up, Telemetry Corruption fault effects
-- Intensity profile ordering (high terminates before low)
-- Full Phase 1 backward compatibility
+- Reproducibility under fixed seed, fault logging, fault effects
+- Action mechanics, trade-offs, policy comparison
+- Full backward compatibility across all phases
 
 ---
 
@@ -177,6 +196,6 @@ CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
 |---|---|---|
 | 1 | Core State Engine | ✅ Done |
 | 2 | Fault Injection (SEU, Latch-up, Telemetry Corruption) | ✅ Done |
-| 3 | Noisy Telemetry & Sensor Corruption | 🔜 |
+| 3 | Action and Intervention System | ✅ Done |
 | 4 | RL Agent Interface (`gym.Env` wrapper) | 🔜 |
 | 5 | Causal-Constrained RL & Evaluation | 🔜 |

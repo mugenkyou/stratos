@@ -7,6 +7,7 @@ from .fault_injection import (
     FaultInjector,
     INTENSITY_PROFILES,
 )
+from .actions import ActionType, ActionProcessor, ActionEffect
 
 __all__ = [
     # Phase 1
@@ -20,4 +21,8 @@ __all__ = [
     "RadiationProfile",
     "FaultInjector",
     "INTENSITY_PROFILES",
+    # Phase 3
+    "ActionType",
+    "ActionProcessor",
+    "ActionEffect",
 ]
