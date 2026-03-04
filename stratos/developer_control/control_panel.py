@@ -1,9 +1,9 @@
 """
 STRATOS Control Panel — Phase 4.3
-stratos/ui/control_panel.py
+stratos/developer_control/control_panel.py
 
 Developer launcher for core STRATOS workflows.
-Run with:  streamlit run stratos/ui/control_panel.py
+Run with:  streamlit run stratos/developer_control/control_panel.py
 """
 
 import os
@@ -37,14 +37,16 @@ with st.expander("🧠 Train RL Agent (PPO)", expanded=True):
     train_timesteps = c2.number_input("Timesteps", min_value=1_000, max_value=5_000_000,
                                       value=100_000, step=10_000, key="train_ts")
     train_seed      = c3.number_input("Seed", min_value=0, value=42, key="train_seed")
-    train_save      = st.text_input("Save path", value="runs/ppo_model", key="train_save")
+    train_save      = st.text_input("Save path (leave blank for auto)", value="", key="train_save")
 
     if st.button("▶ Start Training", key="btn_train"):
         cmd = [sys.executable, "training/train_ppo.py",
                "--profile", train_profile,
                "--timesteps", str(int(train_timesteps)),
-               "--seed", str(int(train_seed)),
-               "--save-path", train_save]
+               "--seed", str(int(train_seed))]
+        if train_save.strip():
+            cmd += ["--save-path", train_save.strip()]
+        # If blank → train_ppo.py auto-names: runs/models/ppo_{profile}_seed{seed}
         with st.spinner("Training in progress…"):
             result = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         if result.returncode == 0:

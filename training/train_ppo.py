@@ -19,8 +19,14 @@ parser = argparse.ArgumentParser(description="Train a PPO agent on STRATOS")
 parser.add_argument("--profile",    default="medium", choices=["low", "medium", "high"])
 parser.add_argument("--timesteps",  type=int, default=100_000)
 parser.add_argument("--seed",       type=int, default=42)
-parser.add_argument("--save-path",  default="runs/ppo_model")
+parser.add_argument("--save-path",  default=None,
+                    help="Output path without .zip extension. "
+                         "Defaults to runs/models/ppo_{profile}_seed{seed}")
 args = parser.parse_args()
+
+# Auto-generate named path if not specified
+if args.save_path is None:
+    args.save_path = f"runs/models/ppo_{args.profile}_seed{args.seed}"
 
 p = INTENSITY_PROFILES[args.profile]
 profile = RadiationProfile(

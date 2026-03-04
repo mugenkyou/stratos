@@ -5,8 +5,8 @@
 
 A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. Designed to generate synthetic datasets for reinforcement learning research.
 
-> **Current status: Phase 4 — RL Interface and Dataset Generation**
-> Gymnasium-compatible env + SB3-ready + trajectory dataset logging. No RL policies included.
+> **Current status: Phase 4.3 — Streamlit Control Panel**
+> Gymnasium env + SB3 + dataset logging + baseline experiments + developer control panel.
 
 ---
 
@@ -15,20 +15,22 @@ A structured simulation framework for studying radiation-induced fault recovery 
 ```
 stratos-environment/
 ├── stratos/
-│   ├── environment/
-│   │   ├── state_model.py      # Subsystem state + causal transition
-│   │   ├── fault_injection.py  # Radiation fault injection (Phase 2)
-│   │   ├── actions.py          # Discrete action space (Phase 3)
-│   │   ├── stratos_env.py      # Core environment runner
-│   │   └── gym_env.py          # Gymnasium wrapper (Phase 4)
-│   └── dataset/
-│       └── trajectory_logger.py # TrajectoryLogger + DatasetBuilder
-├── tests/
-│   ├── test_phase1.py
-│   ├── test_phase2.py
-│   ├── test_phase3.py
-│   └── test_phase4.py
-└── README.md
+│   ├── environment/        # Simulation engine (Phases 1–4)
+│   │   ├── state_model.py  fault_injection.py  actions.py
+│   │   ├── stratos_env.py  gym_env.py
+│   ├── dataset/            # Trajectory logging + dataset export
+│   │   ├── trajectory_logger.py  experiment_metadata.py
+│   ├── experiments/        # Experiment runner + metrics
+│   │   └── experiment_runner.py
+│   ├── policies/           # Baseline reference policies
+│   │   └── baselines.py
+│   └── panel/              # Developer control panel
+│       └── control_panel.py
+├── training/               # CLI training + evaluation scripts
+│   ├── train_ppo.py
+│   └── evaluate_model.py
+├── tests/                  # 176 tests across all phases
+└── README.md  ARCHITECTURE.md  .gitignore
 ```
 
 ---
@@ -57,12 +59,13 @@ Battery drains
 
 - Python 3.10+
 - `numpy`, `pandas`
-- `gymnasium`, `stable-baselines3` (Phase 4 gym interface)
-- `pyarrow` (optional, for Parquet export)
+- `gymnasium`, `stable-baselines3`
+- `streamlit` (control panel)
+- `pyarrow` (optional, Parquet export)
 - `pytest` (tests only)
 
 ```bash
-pip install numpy pandas gymnasium stable-baselines3 pyarrow pytest
+pip install numpy pandas gymnasium stable-baselines3 streamlit pyarrow pytest
 ```
 
 ---
@@ -107,17 +110,42 @@ model = PPO("MlpPolicy", env, verbose=1)
 model.learn(total_timesteps=50_000)
 ```
 
-### Phase 4 — Dataset generation
+### Phase 4.2 — Run baseline experiments
 
 ```python
-from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
-from stratos.dataset import DatasetBuilder
+from stratos.experiments import ExperimentRunner
+from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
 
-env = StratosGymEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["high"]))
-builder = DatasetBuilder(env)
-df = builder.collect(n_episodes=100, seed=42)
-df.to_csv("stratos/logs/dataset.csv", index=False)
-print(df.shape, df.columns.tolist())
+runner = ExperimentRunner(env, base_dir="runs", fmt="csv")
+results = runner.run_comparison(
+    experiment_name="baseline_comparison",
+    policies={"no_action": no_action_policy, "heuristic": heuristic_policy,
+              "random": make_random_policy(seed=42)},
+    n_episodes=30, seed=42,
+)
+for name, s in results.items():
+    print(f"{name}: mean_survival={s.mean_survival:.1f}  failure_rate={s.failure_rate:.1%}")
+```
+
+### Phase 4.3 — Control panel (Streamlit)
+
+```bash
+streamlit run stratos/developer_control/control_panel.py
+```
+
+Opens at **http://localhost:8501** with sections for:
+- 🧠 PPO training (profile / timesteps / seed / auto-named model save)
+- 📊 Model evaluation (load saved `.zip`, run N episodes)
+- 🔬 Baseline experiment comparison (no_action / random / heuristic)
+- 💾 Dataset generation (policy selector, episodes, auto-save to `stratos/logs/`)
+
+### Phase 4.3 — Train via CLI
+
+```bash
+python training/train_ppo.py --profile medium --timesteps 100000 --seed 42
+# Saves to: runs/models/ppo_medium_seed42.zip
+
+python training/evaluate_model.py --model-path runs/models/ppo_medium_seed42 --episodes 20
 ```
 
 ---
@@ -153,11 +181,11 @@ env = StratosEnv(fault_injector=FaultInjector(profile))
 python -m pytest tests/ -v
 ```
 
-**112 tests** (16 + 25 + 30 + 41 Phase 4) covering:
-- Gym API compliance, obs/action spaces, reward design
-- Terminated vs truncated semantics
-- Trajectory logger and DatasetBuilder columns/export
-- SB3 PPO `check_env`, instantiation, short training, predict
+**176 tests** (16 Phase 1 + 25 Phase 2 + 30 Phase 3 + 41 Phase 4 + 28 Phase 4.1 + 36 Phase 4.2) covering:
+- Gym API, obs/action spaces, reward, termination semantics
+- Trajectory logger, DatasetBuilder, metadata JSON
+- Experiment runner, baseline policies, metrics
+- SB3 PPO `check_env`, training, predict
 - Full backward compatibility across all phases
 
 ---
@@ -212,4 +240,7 @@ CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
 | 2 | Radiation Fault Injection | ✅ Done |
 | 3 | Action & Intervention System | ✅ Done |
 | 4 | RL Interface + Dataset Generation | ✅ Done |
+| 4.1 | Dataset Persistence & Metadata | ✅ Done |
+| 4.2 | Experiment Runner & Baselines | ✅ Done |
+| 4.3 | Streamlit Control Panel + CLI | ✅ Done |
 | 5 | Causal-Constrained RL & Evaluation | 🔜 |
