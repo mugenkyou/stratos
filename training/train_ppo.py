@@ -1,14 +1,23 @@
-"""
-STRATOS — Phase 5.1: PPO Training Script
+﻿"""
+STRATOS — Phase 5.1 / 5.3: PPO Training Script
 training/train_ppo.py
 
 Trains a PPO agent on the STRATOS satellite fault recovery environment.
-Models are saved to runs/models/ with a named format to avoid overwrites.
+Supports both CLI arguments and YAML config files for reproducibility.
 
-Usage:
-    python training/train_ppo.py
-    python training/train_ppo.py --profile high --timesteps 200000 --seed 7
-    python training/train_ppo.py --profile medium --save-path runs/models/my_run
+Usage (CLI):
+    python training/train_ppo.py --profile medium --timesteps 200000 --seed 42
+
+Usage (YAML config):
+    python training/train_ppo.py training/configs/ppo_medium.yaml
+    python training/train_ppo.py training/configs/ppo_high.yaml --timesteps 50000
+
+YAML overrides CLI: if a config file is given, its values are used as defaults
+and any additional CLI flags override them.
+
+Model output:
+    runs/models/{experiment_name}_seed{seed}.zip   (config mode)
+    runs/models/ppo_{profile}_seed{seed}.zip       (CLI mode)
 """
 
 from __future__ import annotations
@@ -25,48 +34,85 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 
 from stratos.environment import (
-    StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
+    StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
 )
+
+# ---------------------------------------------------------------------------
+# YAML config loader
+# ---------------------------------------------------------------------------
+
+def load_yaml_config(path: str) -> dict:
+    try:
+        import yaml
+    except ImportError:
+        print("ERROR: PyYAML not installed. Run: pip install pyyaml")
+        sys.exit(1)
+    with open(path, "r") as f:
+        return yaml.safe_load(f)
+
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
+# Detect if first positional arg is a YAML config
+yaml_config: dict = {}
+yaml_experiment_name: str | None = None
+
+raw_args = sys.argv[1:]
+config_file: str | None = None
+if raw_args and raw_args[0].endswith(".yaml") and not raw_args[0].startswith("-"):
+    config_file = raw_args[0]
+    raw_args = raw_args[1:]
+    yaml_config = load_yaml_config(config_file)
+    yaml_experiment_name = yaml_config.get("experiment_name")
+
+ppo_cfg = yaml_config.get("ppo", {})
+
 parser = argparse.ArgumentParser(
     description="Train a PPO agent on STRATOS",
     formatter_class=argparse.ArgumentDefaultsHelpFormatter,
 )
-parser.add_argument("--profile",    default="medium", choices=["low", "medium", "high"],
-                    help="Radiation intensity profile")
-parser.add_argument("--timesteps",  type=int, default=100_000,
-                    help="Total environment timesteps to train for")
-parser.add_argument("--seed",       type=int, default=42,
-                    help="Random seed for reproducibility")
-parser.add_argument("--max-steps",  type=int, default=1000,
-                    help="Max steps per episode")
+parser.add_argument("--profile",    default=yaml_config.get("radiation_profile", "medium"),
+                    choices=["low", "medium", "high"])
+parser.add_argument("--timesteps",  type=int, default=yaml_config.get("timesteps", 100_000))
+parser.add_argument("--seed",       type=int, default=yaml_config.get("seed", 42))
+parser.add_argument("--max-steps",  type=int, default=1000)
 parser.add_argument("--save-path",  default=None,
-                    help="Output path (no .zip). Default: runs/models/ppo_{profile}_seed{seed}")
-args = parser.parse_args()
+                    help="Output path (no .zip). Defaults to auto-named path.")
 
+# PPO hyperparameters (overridable via CLI)
+parser.add_argument("--lr",         type=float, default=ppo_cfg.get("learning_rate", 3e-4))
+parser.add_argument("--gamma",      type=float, default=ppo_cfg.get("gamma", 0.99))
+parser.add_argument("--n-steps",    type=int,   default=ppo_cfg.get("n_steps", 2048))
+parser.add_argument("--batch-size", type=int,   default=ppo_cfg.get("batch_size", 64))
+parser.add_argument("--ent-coef",   type=float, default=ppo_cfg.get("ent_coef", 0.01))
+
+args = parser.parse_args(raw_args)
+
+# Auto-name save path
 if args.save_path is None:
-    args.save_path = f"runs/models/ppo_{args.profile}_seed{args.seed}"
+    if yaml_experiment_name:
+        args.save_path = f"runs/models/{yaml_experiment_name}_seed{args.seed}"
+    else:
+        args.save_path = f"runs/models/ppo_{args.profile}_seed{args.seed}"
+
 
 # ---------------------------------------------------------------------------
 # Progress callback
 # ---------------------------------------------------------------------------
 
 class EpisodeSummaryCallback(BaseCallback):
-    """Prints a rolling summary every log_interval rollouts."""
+    """Prints a rolling summary every rollout."""
 
     def __init__(self, log_interval: int = 10, verbose: int = 0):
         super().__init__(verbose)
         self._log_interval = log_interval
-        self._ep_rewards:  list[float] = []
-        self._ep_lengths:  list[int]   = []
+        self._ep_rewards: list[float] = []
+        self._ep_lengths: list[int]   = []
 
     def _on_step(self) -> bool:
-        infos = self.locals.get("infos", [])
-        for info in infos:
+        for info in self.locals.get("infos", []):
             if "episode" in info:
                 self._ep_rewards.append(info["episode"]["r"])
                 self._ep_lengths.append(info["episode"]["l"])
@@ -75,11 +121,11 @@ class EpisodeSummaryCallback(BaseCallback):
     def _on_rollout_end(self) -> None:
         if not self._ep_rewards:
             return
-        n  = len(self._ep_rewards)
         mr = np.mean(self._ep_rewards[-self._log_interval:])
         ml = np.mean(self._ep_lengths[-self._log_interval:])
-        print(f"  [rollout] episodes={n:>5}  "
+        print(f"  [rollout] episodes={len(self._ep_rewards):>5}  "
               f"mean_reward={mr:>8.1f}  mean_survival={ml:>6.1f} steps")
+
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -92,26 +138,23 @@ profile = RadiationProfile(
     latchup_heat_range=p.latchup_heat_range,
     telemetry_noise_max=p.telemetry_noise_max, seed=args.seed,
 )
-env = StratosGymEnv(
-    fault_injector=FaultInjector(profile),
-    max_steps=args.max_steps,
-)
+env = StratosGymEnv(fault_injector=FaultInjector(profile), max_steps=args.max_steps)
 
 # ---------------------------------------------------------------------------
-# PPO model — Phase 5.1 specified hyperparameters
+# PPO model
 # ---------------------------------------------------------------------------
 
 model = PPO(
     policy="MlpPolicy",
     env=env,
-    learning_rate=3e-4,
-    gamma=0.99,
-    n_steps=2048,
-    batch_size=64,
+    learning_rate=args.lr,
+    gamma=args.gamma,
+    n_steps=args.n_steps,
+    batch_size=args.batch_size,
     n_epochs=10,
     gae_lambda=0.95,
     clip_range=0.2,
-    ent_coef=0.01,          # small entropy bonus → encourages exploration
+    ent_coef=args.ent_coef,
     verbose=1,
     seed=args.seed,
 )
@@ -120,14 +163,18 @@ model = PPO(
 # Train
 # ---------------------------------------------------------------------------
 
+config_label = f"  Config     : {config_file}" if config_file else ""
 print(f"\n{'='*60}")
-print(f"  STRATOS PPO Training — Phase 5.1")
+print(f"  STRATOS PPO Training")
 print(f"{'='*60}")
-print(f"  Profile   : {args.profile}")
-print(f"  Timesteps : {args.timesteps:,}")
-print(f"  Seed      : {args.seed}")
-print(f"  Save path : {args.save_path}.zip")
-print(f"  Max steps : {args.max_steps}")
+if config_label:
+    print(config_label)
+print(f"  Profile    : {args.profile}")
+print(f"  Timesteps  : {args.timesteps:,}")
+print(f"  Seed       : {args.seed}")
+print(f"  LR / Gamma : {args.lr} / {args.gamma}")
+print(f"  n_steps    : {args.n_steps}  batch={args.batch_size}  ent={args.ent_coef}")
+print(f"  Save path  : {args.save_path}.zip")
 print(f"{'='*60}\n")
 
 t0 = time.time()
@@ -137,14 +184,10 @@ model.learn(
 )
 elapsed = time.time() - t0
 
-# ---------------------------------------------------------------------------
-# Save
-# ---------------------------------------------------------------------------
-
 os.makedirs(os.path.dirname(args.save_path), exist_ok=True)
 model.save(args.save_path)
 
 print(f"\n{'='*60}")
 print(f"  Training complete in {elapsed:.1f}s")
-print(f"  Model saved → {args.save_path}.zip")
+print(f"  Model saved  ->  {args.save_path}.zip")
 print(f"{'='*60}\n")

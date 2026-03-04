@@ -1,19 +1,17 @@
 """
-STRATOS Control Panel — Phase 4.3
+STRATOS Developer Control Panel — Phase 5.3
 stratos/developer_control/control_panel.py
 
-Developer launcher for core STRATOS workflows.
+Professional dark-themed developer launcher for STRATOS workflows.
 Run with:  streamlit run stratos/developer_control/control_panel.py
 """
 
 import os
 import subprocess
 import sys
-import time
 
 import streamlit as st
 
-# Ensure repo root is on the path when launched from any directory
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -21,89 +19,134 @@ if ROOT not in sys.path:
 # ---------------------------------------------------------------------------
 # Page config
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="STRATOS Control Panel", page_icon="🛰️", layout="wide")
-st.title("🛰️ STRATOS Control Panel")
-st.caption("Satellite Fault Recovery Simulator — Developer Launcher")
+
+st.set_page_config(
+    page_title="STRATOS Control Panel",
+    page_icon=None,
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+# Minimal CSS overrides
+st.markdown("""
+<style>
+    .block-container { padding-top: 1.5rem; padding-bottom: 1rem; }
+    h1 { font-size: 1.4rem; font-weight: 600; letter-spacing: 0.05em; }
+    h3 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.08em;
+         text-transform: uppercase; color: #4A90E2; margin-bottom: 0.5rem; }
+    .stButton > button { font-family: monospace; font-size: 0.85rem; }
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("# STRATOS CONTROL PANEL")
+st.caption("Satellite Fault Recovery Simulator — Developer Interface")
 st.divider()
 
-PROFILES = ["low", "medium", "high"]
+PROFILES     = ["low", "medium", "high"]
+CONFIGS      = ["(CLI mode)", "ppo_low.yaml", "ppo_medium.yaml", "ppo_high.yaml"]
+POLICY_NAMES = ["no_action", "heuristic", "random"]
 
 # ---------------------------------------------------------------------------
 # Section 1 — RL Training
 # ---------------------------------------------------------------------------
-with st.expander("🧠 Train RL Agent (PPO)", expanded=True):
-    c1, c2, c3 = st.columns(3)
-    train_profile   = c1.selectbox("Radiation profile", PROFILES, index=1, key="train_profile")
-    train_timesteps = c2.number_input("Timesteps", min_value=1_000, max_value=5_000_000,
-                                      value=100_000, step=10_000, key="train_ts")
-    train_seed      = c3.number_input("Seed", min_value=0, value=42, key="train_seed")
-    train_save      = st.text_input("Save path (leave blank for auto)", value="", key="train_save")
 
-    if st.button("▶ Start Training", key="btn_train"):
-        cmd = [sys.executable, "training/train_ppo.py",
-               "--profile", train_profile,
-               "--timesteps", str(int(train_timesteps)),
-               "--seed", str(int(train_seed))]
+st.markdown("### RL Training")
+with st.container():
+    cfg_col, prof_col, ts_col, seed_col = st.columns([2, 1, 1, 1])
+    selected_cfg    = cfg_col.selectbox("Config file", CONFIGS, key="train_cfg")
+    train_profile   = prof_col.selectbox("Profile", PROFILES, index=1, key="train_profile")
+    train_timesteps = ts_col.number_input("Timesteps", min_value=1_000,
+                                          max_value=5_000_000, value=100_000,
+                                          step=10_000, key="train_ts")
+    train_seed      = seed_col.number_input("Seed", min_value=0, value=42, key="train_seed")
+    train_save      = st.text_input("Save path (blank = auto-named)",
+                                     value="", key="train_save",
+                                     placeholder="runs/models/ppo_medium_seed42")
+
+    if st.button("Run Training", key="btn_train"):
+        use_config = selected_cfg != "(CLI mode)"
+        if use_config:
+            cmd = [sys.executable, "training/train_ppo.py",
+                   f"training/configs/{selected_cfg}",
+                   "--timesteps", str(int(train_timesteps)),
+                   "--seed",      str(int(train_seed))]
+        else:
+            cmd = [sys.executable, "training/train_ppo.py",
+                   "--profile",   train_profile,
+                   "--timesteps", str(int(train_timesteps)),
+                   "--seed",      str(int(train_seed))]
         if train_save.strip():
             cmd += ["--save-path", train_save.strip()]
-        # If blank → train_ppo.py auto-names: runs/models/ppo_{profile}_seed{seed}
-        with st.spinner("Training in progress…"):
+
+        with st.spinner("Training in progress..."):
             result = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         if result.returncode == 0:
-            st.success("Training complete!")
-            st.code(result.stdout[-2000:])
+            st.success("Training complete.")
+            with st.expander("Training log"):
+                st.code(result.stdout[-3000:], language=None)
         else:
             st.error("Training failed.")
-            st.code(result.stderr[-2000:])
+            with st.expander("Error log"):
+                st.code(result.stderr[-2000:], language=None)
 
 st.divider()
 
 # ---------------------------------------------------------------------------
-# Section 2 — Policy Evaluation
+# Section 2 — Model Evaluation
 # ---------------------------------------------------------------------------
-with st.expander("📊 Evaluate Saved Model", expanded=False):
-    c1, c2, c3 = st.columns(3)
-    eval_path    = c1.text_input("Model path (.zip)", value="runs/ppo_model", key="eval_path")
-    eval_profile = c2.selectbox("Radiation profile", PROFILES, index=1, key="eval_profile")
-    eval_eps     = c3.number_input("Episodes", min_value=1, max_value=500, value=20, key="eval_eps")
 
-    if st.button("▶ Evaluate", key="btn_eval"):
-        if not os.path.exists(eval_path + ".zip"):
-            st.warning(f"Model file not found: {eval_path}.zip")
+st.markdown("### Model Evaluation")
+with st.container():
+    mp_col, ep_col, pr_col = st.columns([3, 1, 1])
+    eval_path    = mp_col.text_input("Model path", value="runs/models/ppo_medium_seed42",
+                                      key="eval_path")
+    eval_eps     = ep_col.number_input("Episodes", min_value=1, max_value=500,
+                                        value=20, key="eval_eps")
+    eval_profile = pr_col.selectbox("Profile", PROFILES, index=1, key="eval_profile")
+    compare      = st.checkbox("Compare against no_action baseline", value=True, key="eval_cmp")
+
+    if st.button("Run Evaluation", key="btn_eval"):
+        model_file = eval_path.removesuffix(".zip") + ".zip"
+        if not os.path.exists(os.path.join(ROOT, model_file)):
+            st.warning(f"Model not found: {model_file}")
         else:
             cmd = [sys.executable, "training/evaluate_model.py",
-                   "--model-path", eval_path,
-                   "--profile", eval_profile,
-                   "--episodes", str(int(eval_eps))]
-            with st.spinner("Evaluating…"):
+                   "--model-path", eval_path.removesuffix(".zip"),
+                   "--profile",    eval_profile,
+                   "--episodes",   str(int(eval_eps))]
+            if compare:
+                cmd.append("--compare-baseline")
+            with st.spinner("Evaluating..."):
                 result = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
             if result.returncode == 0:
-                st.success("Done!")
-                st.code(result.stdout)
+                st.success("Evaluation complete.")
+                st.code(result.stdout, language=None)
             else:
                 st.error("Evaluation failed.")
-                st.code(result.stderr)
+                st.code(result.stderr, language=None)
 
 st.divider()
 
 # ---------------------------------------------------------------------------
 # Section 3 — Baseline Experiments
 # ---------------------------------------------------------------------------
-with st.expander("🔬 Run Baseline Experiment", expanded=False):
-    c1, c2, c3 = st.columns(3)
-    exp_profile = c1.selectbox("Radiation profile", PROFILES, index=1, key="exp_profile")
-    exp_eps     = c2.number_input("Episodes per policy", min_value=1, max_value=500,
-                                  value=30, key="exp_eps")
-    exp_seed    = c3.number_input("Seed", min_value=0, value=42, key="exp_seed")
+
+st.markdown("### Baseline Experiments")
+with st.container():
+    pr3_col, ep3_col, seed3_col = st.columns(3)
+    exp_profile = pr3_col.selectbox("Profile", PROFILES, index=1, key="exp_profile")
+    exp_eps     = ep3_col.number_input("Episodes per policy", min_value=1, max_value=500,
+                                        value=30, key="exp_eps")
+    exp_seed    = seed3_col.number_input("Seed", min_value=0, value=42, key="exp_seed")
     exp_name    = st.text_input("Experiment name", value="baseline_comparison", key="exp_name")
 
-    if st.button("▶ Run Comparison", key="btn_exp"):
-        from stratos.environment import (StratosGymEnv, FaultInjector,
-                                         INTENSITY_PROFILES, RadiationProfile)
+    if st.button("Run Comparison", key="btn_exp"):
+        from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
         from stratos.experiments import ExperimentRunner
         from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
+        import pandas as pd
 
-        with st.spinner("Running baseline experiments…"):
+        with st.spinner("Running experiments..."):
             p = INTENSITY_PROFILES[exp_profile]
             profile = RadiationProfile(
                 p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
@@ -116,42 +159,42 @@ with st.expander("🔬 Run Baseline Experiment", expanded=False):
             results = runner.run_comparison(
                 experiment_name=exp_name,
                 policies={"no_action": no_action_policy,
-                          "random": make_random_policy(int(exp_seed)),
+                          "random":    make_random_policy(int(exp_seed)),
                           "heuristic": heuristic_policy},
                 n_episodes=int(exp_eps), seed=int(exp_seed),
             )
-
-        import pandas as pd
         rows = [{"Policy": n, "Mean Survival": f"{s.mean_survival:.1f}",
                  "Failure Rate": f"{s.failure_rate:.1%}",
                  "Avg Reward": f"{s.avg_total_reward:.1f}"}
                 for n, s in results.items()]
         st.success(f"Saved to runs/{exp_name}/")
-        st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 st.divider()
 
 # ---------------------------------------------------------------------------
 # Section 4 — Dataset Generation
 # ---------------------------------------------------------------------------
-with st.expander("💾 Generate Dataset", expanded=False):
-    c1, c2, c3 = st.columns(3)
-    ds_policy  = c1.selectbox("Policy", ["no_action", "heuristic", "random"], key="ds_policy")
-    ds_eps     = c2.number_input("Episodes", min_value=1, max_value=1000, value=50, key="ds_eps")
-    ds_seed    = c3.number_input("Seed", min_value=0, value=42, key="ds_seed")
-    ds_profile = st.selectbox("Radiation profile", PROFILES, index=1, key="ds_profile")
 
-    if st.button("▶ Collect Dataset", key="btn_ds"):
-        from stratos.environment import (StratosGymEnv, FaultInjector,
-                                         INTENSITY_PROFILES, RadiationProfile)
+st.markdown("### Dataset Generation")
+with st.container():
+    pol4_col, ep4_col, seed4_col, pr4_col = st.columns(4)
+    ds_policy  = pol4_col.selectbox("Policy", POLICY_NAMES, key="ds_policy")
+    ds_eps     = ep4_col.number_input("Episodes", min_value=1, max_value=1000,
+                                       value=50, key="ds_eps")
+    ds_seed    = seed4_col.number_input("Seed", min_value=0, value=42, key="ds_seed")
+    ds_profile = pr4_col.selectbox("Profile", PROFILES, index=1, key="ds_profile")
+
+    if st.button("Collect Dataset", key="btn_ds"):
+        from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
         from stratos.dataset import DatasetBuilder
-        from stratos.policies import (no_action_policy, heuristic_policy, make_random_policy)
+        from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
 
         policy_map = {"no_action": no_action_policy,
                       "heuristic": heuristic_policy,
                       "random":    make_random_policy(int(ds_seed))}
 
-        with st.spinner("Collecting trajectories…"):
+        with st.spinner("Collecting trajectories..."):
             p = INTENSITY_PROFILES[ds_profile]
             profile = RadiationProfile(
                 p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
@@ -166,6 +209,5 @@ with st.expander("💾 Generate Dataset", expanded=False):
                 save_path="stratos/logs", fmt="csv",
                 policy_name=ds_policy,
             )
-
-        st.success(f"Dataset saved to stratos/logs/  —  {len(df):,} rows × {len(df.columns)} columns")
-        st.dataframe(df.head(20), use_container_width=True)
+        st.success(f"Saved to stratos/logs/  —  {len(df):,} rows x {len(df.columns)} columns")
+        st.dataframe(df.head(15), use_container_width=True, hide_index=True)

@@ -1,0 +1,11 @@
+experiment_name: ppo_high
+radiation_profile: high
+timesteps: 300000
+seed: 42
+
+ppo:
+  learning_rate: 0.0003
+  gamma: 0.99
+  n_steps: 2048
+  batch_size: 64
+  ent_coef: 0.02
