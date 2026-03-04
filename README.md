@@ -3,10 +3,36 @@
 > **License: Proprietary — All Rights Reserved.**
 > This software may not be used, copied, modified, or distributed without explicit written permission from the author. See [LICENSE](./LICENSE) for full terms.
 
-A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. Designed to generate synthetic datasets for reinforcement learning research.
+A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. STRATOS provides a complete pipeline from physics simulation through reinforcement learning training, baseline benchmarking, and reproducible experiment management.
 
-> **Current status: Phase 4.3 — Streamlit Control Panel**
-> Gymnasium env + SB3 + dataset logging + baseline experiments + developer control panel.
+> **Current status: Phase 5.3 — Complete**
+> Environment + RL + dataset pipeline + benchmarking + experiment runner + reproducibility + developer UI.
+
+---
+
+## System Architecture
+
+```
+Physics Simulation          stratos/environment/state_model.py
+        |
+Radiation Fault Model       stratos/environment/fault_injection.py
+        |
+Recovery Action Layer       stratos/environment/actions.py
+        |
+Gym RL Interface            stratos/environment/gym_env.py
+        |
+Dataset Generator           stratos/dataset/trajectory_logger.py
+        |
+Experiment Runner           stratos/experiments/experiment_runner.py
+        |
+Baseline Benchmarking       stratos/policies/baselines.py
+        |
+RL Training Harness         training/train_ppo.py
+        |
+Reproducible Configs        training/configs/ppo_{low,medium,high}.yaml
+        |
+Developer Control Panel     stratos/developer_control/control_panel.py
+```
 
 ---
 
@@ -14,103 +40,149 @@ A structured simulation framework for studying radiation-induced fault recovery 
 
 ```
 stratos-environment/
-├── stratos/
-│   ├── environment/        # Simulation engine (Phases 1–4)
-│   │   ├── state_model.py  fault_injection.py  actions.py
-│   │   ├── stratos_env.py  gym_env.py
-│   ├── dataset/            # Trajectory logging + dataset export
-│   │   ├── trajectory_logger.py  experiment_metadata.py
-│   ├── experiments/        # Experiment runner + metrics
-│   │   └── experiment_runner.py
-│   ├── policies/           # Baseline reference policies
-│   │   └── baselines.py
-│   └── panel/              # Developer control panel
-│       └── control_panel.py
-├── training/               # CLI training + evaluation scripts
-│   ├── train_ppo.py
-│   └── evaluate_model.py
-├── tests/                  # 176 tests across all phases
-└── README.md  ARCHITECTURE.md  .gitignore
+|
++-- stratos/
+|   +-- environment/            Physics + RL interface
+|   |   +-- state_model.py      Subsystem state + causal transitions
+|   |   +-- fault_injection.py  Radiation fault injection (SEU, latch-up, telemetry)
+|   |   +-- actions.py          Discrete recovery actions
+|   |   +-- stratos_env.py      Core simulation loop
+|   |   +-- gym_env.py          Gymnasium-compatible wrapper
+|   |
+|   +-- dataset/                Trajectory logging + export
+|   |   +-- trajectory_logger.py   TrajectoryLogger + DatasetBuilder
+|   |   +-- experiment_metadata.py Experiment config capture -> JSON
+|   |
+|   +-- experiments/            Structured experiment execution
+|   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary + metrics
+|   |
+|   +-- policies/               Baseline reference policies
+|   |   +-- baselines.py        no_action, random, heuristic
+|   |
+|   +-- developer_control/      Developer launcher UI
+|       +-- control_panel.py    Streamlit control panel
+|
++-- training/                   RL training + evaluation scripts
+|   +-- train_ppo.py            PPO training (CLI + YAML config)
+|   +-- evaluate_model.py       Single-model evaluation
+|   +-- evaluate_rl_policy.py   PPO vs baselines benchmark
+|   +-- configs/
+|       +-- ppo_low.yaml
+|       +-- ppo_medium.yaml
+|       +-- ppo_high.yaml
+|
++-- tests/                      176 tests across all phases
++-- runs/                       Experiment outputs (gitignored)
++-- .streamlit/config.toml      Dark theme configuration
++-- README.md
++-- ARCHITECTURE.md
++-- .gitignore
 ```
 
 ---
 
-## Subsystems & Causal Chain
+## Installation
 
-Each timestep, state evolves through a deterministic causal chain:
+```bash
+git clone https://github.com/mugenkyou/stratos-environment
+cd stratos-environment
+pip install numpy pandas gymnasium stable-baselines3 streamlit pyyaml pyarrow pytest
+```
+
+---
+
+## Subsystems and Causal Chain
+
+Each timestep evolves through a deterministic causal chain:
 
 ```
 Battery drains
-    └─► Temperature rises (less power regulation)
-            └─► CPU health degrades (thermal stress)
-                    └─► Communication health degrades (CPU instability)
+    -> Temperature rises
+        -> CPU health degrades
+            -> Communication health degrades
 ```
 
-| Variable | Range | Initial |
+| Variable | Range | Failure threshold |
 |---|---|---|
-| `battery_level` | [0, 1] | 1.00 |
-| `temperature` | [0, 1] | 0.20 |
-| `cpu_health` | [0, 1] | 1.00 |
-| `communication_health` | [0, 1] | 1.00 |
+| `battery_level` | [0, 1] | < 0.10 |
+| `temperature` | [0, 1] | > 0.90 |
+| `cpu_health` | [0, 1] | < 0.15 |
+| `communication_health` | [0, 1] | < 0.10 |
 
 ---
 
-## Requirements
+## Recovery Actions
 
-- Python 3.10+
-- `numpy`, `pandas`
-- `gymnasium`, `stable-baselines3`
-- `streamlit` (control panel)
-- `pyarrow` (optional, Parquet export)
-- `pytest` (tests only)
-
-```bash
-pip install numpy pandas gymnasium stable-baselines3 streamlit pyarrow pytest
-```
+| Action | Battery | Temp | CPU | Comms | Use when |
+|---|---|---|---|---|---|
+| `DO_NOTHING` | — | — | — | — | Nominal conditions |
+| `REDUCE_LOAD` | -0.005 | -0.08 | +0.04 | — | Temperature rising |
+| `RESET_CPU` | -0.015 | — | +0.20 | -0.10 | CPU critical |
+| `COOLING_MODE` | -0.010 | -0.12 | — | — | High temperature |
 
 ---
 
-## Running the Simulation
+## Radiation Profiles
 
-### Phase 1 — Deterministic baseline (no faults)
+| Profile | SEU prob | Latch-up prob | Typical survival |
+|---|---|---|---|
+| `low` | 0.02 | 0.01 | ~200 steps |
+| `medium` | 0.06 | 0.03 | ~120 steps |
+| `high` | 0.12 | 0.06 | ~51 steps |
 
-```python
-from stratos.environment import StratosEnv
+---
 
-env = StratosEnv()
-history = env.run(max_steps=1000)
-print(f"Steps: {len(history) - 1}")
-print(f"Ended: {history[-1]['failure_reason']}")
-```
+## Quick Start
 
-### Phase 2 — With fault injection
+### 1. Run the simulation
 
 ```python
 from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES
 
-# Use a preset intensity profile with a fixed seed for reproducibility
 env = StratosEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
 history = env.run(max_steps=1000)
-
-print(f"Steps: {len(history) - 1}")
-print(f"Faults logged: {len(env.fault_log)}")
-print(f"Ended: {history[-1]['failure_reason']}")
+print(f"Survived: {env.step_count} steps")
 ```
 
-### Phase 4 — Gymnasium / SB3 RL training
+### 2. Gymnasium interface
 
 ```python
-from stable_baselines3 import PPO
-from stable_baselines3.common.env_checker import check_env
 from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
 
 env = StratosGymEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
-check_env(env)                                      # SB3 compliance check
-model = PPO("MlpPolicy", env, verbose=1)
-model.learn(total_timesteps=50_000)
+obs, info = env.reset()
+obs, reward, terminated, truncated, info = env.step(0)
 ```
 
-### Phase 4.2 — Run baseline experiments
+### 3. Train a PPO agent
+
+```bash
+# Via YAML config (recommended — fully reproducible)
+python training/train_ppo.py training/configs/ppo_medium.yaml
+
+# Via CLI
+python training/train_ppo.py --profile medium --timesteps 100000 --seed 42
+# Saves to: runs/models/ppo_medium_seed42.zip
+```
+
+### 4. Evaluate and benchmark
+
+```bash
+# Single model evaluation
+python training/evaluate_model.py \
+    --model-path runs/models/ppo_medium_seed42 \
+    --episodes 20 \
+    --compare-baseline
+
+# PPO vs all baselines
+python training/evaluate_rl_policy.py \
+    --model-path runs/models/ppo_medium_seed42 \
+    --radiation-profile medium \
+    --episodes 50 \
+    --experiment-name rl_vs_baselines
+```
+
+### 5. Run baseline comparison
 
 ```python
 from stratos.experiments import ExperimentRunner
@@ -119,59 +191,90 @@ from stratos.policies import no_action_policy, heuristic_policy, make_random_pol
 runner = ExperimentRunner(env, base_dir="runs", fmt="csv")
 results = runner.run_comparison(
     experiment_name="baseline_comparison",
-    policies={"no_action": no_action_policy, "heuristic": heuristic_policy,
-              "random": make_random_policy(seed=42)},
-    n_episodes=30, seed=42,
+    policies={
+        "no_action":  no_action_policy,
+        "random":     make_random_policy(seed=42),
+        "heuristic":  heuristic_policy,
+    },
+    n_episodes=50, seed=42,
 )
 for name, s in results.items():
     print(f"{name}: mean_survival={s.mean_survival:.1f}  failure_rate={s.failure_rate:.1%}")
 ```
 
-### Phase 4.3 — Control panel (Streamlit)
+### 6. Developer control panel
 
 ```bash
 streamlit run stratos/developer_control/control_panel.py
 ```
 
-Opens at **http://localhost:8501** with sections for:
-- 🧠 PPO training (profile / timesteps / seed / auto-named model save)
-- 📊 Model evaluation (load saved `.zip`, run N episodes)
-- 🔬 Baseline experiment comparison (no_action / random / heuristic)
-- 💾 Dataset generation (policy selector, episodes, auto-save to `stratos/logs/`)
+Opens at http://localhost:8501 with sections for RL training, model evaluation, baseline experiments, and dataset generation.
 
-### Phase 4.3 — Train via CLI
+---
 
-```bash
-python training/train_ppo.py --profile medium --timesteps 100000 --seed 42
-# Saves to: runs/models/ppo_medium_seed42.zip
+## Experiment Configs (YAML)
 
-python training/evaluate_model.py --model-path runs/models/ppo_medium_seed42 --episodes 20
+```yaml
+# training/configs/ppo_medium.yaml
+experiment_name: ppo_medium
+radiation_profile: medium
+timesteps: 200000
+seed: 42
+
+ppo:
+  learning_rate: 0.0003
+  gamma: 0.99
+  n_steps: 2048
+  batch_size: 64
+  ent_coef: 0.01
+```
+
+All fields are overridable via CLI. Model is saved as `runs/models/{experiment_name}_seed{seed}.zip`.
+
+---
+
+## Experiment Output Structure
+
+```
+runs/
++-- models/
+|   +-- ppo_medium_seed42.zip
++-- rl_vs_baselines/
+    +-- comparison.json
+    +-- no_action/   dataset.csv  metadata.json  summary.json
+    +-- random/      dataset.csv  metadata.json  summary.json
+    +-- heuristic/   dataset.csv  metadata.json  summary.json
+    +-- ppo_agent/   dataset.csv  metadata.json  summary.json
 ```
 
 ---
 
-## Discrete Actions
+## Evaluation Metrics
 
-| Action | Battery | Temp | CPU | Comms | Best use |
-|---|---|---|---|---|---|
-| `DO_NOTHING` | — | — | — | — | No-op |
-| `REDUCE_LOAD` | −0.005 | −0.08 | +0.04 | — | Temp creeping up |
-| `RESET_CPU` | −0.015 | — | +0.20 | −0.10 | CPU critical, comms healthy |
-| `COOLING_MODE` | −0.010 | −0.12 | — | — | High temp, battery healthy |
+| Metric | Description |
+|---|---|
+| `mean_survival` | Average steps per episode |
+| `median_survival` | Median steps |
+| `failure_rate` | Fraction of episodes ending in subsystem failure |
+| `avg_total_reward` | Mean total reward per episode |
+| `avg_step_reward` | Mean per-step reward |
+| `action_distribution` | Fraction of steps per action type |
 
-### Custom radiation profile
+---
 
-```python
-from stratos.environment import FaultInjector, RadiationProfile
+## PPO Hyperparameters
 
-profile = RadiationProfile(
-    p_seu=0.08,
-    p_latchup=0.03,
-    p_telemetry=0.10,
-    seed=42,        # fixed seed → reproducible
-)
-env = StratosEnv(fault_injector=FaultInjector(profile))
-```
+| Parameter | Value |
+|---|---|
+| Policy | MlpPolicy |
+| Learning rate | 3e-4 |
+| Gamma | 0.99 |
+| n_steps | 2048 |
+| Batch size | 64 |
+| n_epochs | 10 |
+| GAE lambda | 0.95 |
+| Clip range | 0.2 |
+| Entropy coef | 0.01 |
 
 ---
 
@@ -181,54 +284,14 @@ env = StratosEnv(fault_injector=FaultInjector(profile))
 python -m pytest tests/ -v
 ```
 
-**176 tests** (16 Phase 1 + 25 Phase 2 + 30 Phase 3 + 41 Phase 4 + 28 Phase 4.1 + 36 Phase 4.2) covering:
-- Gym API, obs/action spaces, reward, termination semantics
-- Trajectory logger, DatasetBuilder, metadata JSON
-- Experiment runner, baseline policies, metrics
-- SB3 PPO `check_env`, training, predict
-- Full backward compatibility across all phases
-
----
-
-## Failure Conditions
-
-The episode terminates when any threshold is breached:
-
-| Condition | Default Threshold |
-|---|---|
-| `battery_level` < critical | 0.10 |
-| `temperature` > max | 0.90 |
-| `cpu_health` < min | 0.15 |
-| `communication_health` < min | 0.10 |
-
----
-
-## Radiation Intensity Profiles
-
-| Profile | p_seu | p_latchup | p_telemetry | Episode length (seed=42) |
-|---|---|---|---|---|
-| `"low"` | 0.01 | 0.005 | 0.02 | ~200 steps |
-| `"medium"` | 0.05 | 0.020 | 0.08 | ~120 steps |
-| `"high"` | 0.12 | 0.060 | 0.18 | ~51 steps |
-| baseline | — | — | — | 257 steps |
-
----
-
-## Tuning Parameters
-
-**Causal transition** — class constants in `StateTransition` (`state_model.py`):
-
-```python
-POWER_DRAW_RATE = 0.002        # battery drain per step
-HEAT_GAIN = 0.030              # thermal rise as battery drops
-COOLING_RATE = 0.005           # passive heat dissipation
-THERMAL_STRESS_COEFFICIENT = 0.015   # CPU damage rate above safe temp
-SAFE_TEMP_THRESHOLD = 0.55     # temp below which CPU is unaffected
-COMM_DEGRADATION_COEFFICIENT = 0.020 # comms damage below cpu threshold
-CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
-```
-
-**Fault injection** — fields on `RadiationProfile` (`fault_injection.py`).
+176 tests across all phases (Phase 1-4.2), covering:
+- Physics correctness and causal chain
+- Fault injection and reproducibility
+- Action mechanics and trade-offs
+- Gym API compliance and SB3 compatibility
+- Dataset export, metadata, and persistence
+- Experiment runner and evaluation metrics
+- Baseline policy behaviour
 
 ---
 
@@ -236,11 +299,34 @@ CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
 
 | Phase | Description | Status |
 |---|---|---|
-| 1 | Core State Engine | ✅ Done |
-| 2 | Radiation Fault Injection | ✅ Done |
-| 3 | Action & Intervention System | ✅ Done |
-| 4 | RL Interface + Dataset Generation | ✅ Done |
-| 4.1 | Dataset Persistence & Metadata | ✅ Done |
-| 4.2 | Experiment Runner & Baselines | ✅ Done |
-| 4.3 | Streamlit Control Panel + CLI | ✅ Done |
-| 5 | Causal-Constrained RL & Evaluation | 🔜 |
+| 1 | Core State Engine | Done |
+| 2 | Radiation Fault Injection | Done |
+| 3 | Action and Intervention System | Done |
+| 4 | RL Interface + Dataset Generation | Done |
+| 4.1 | Dataset Persistence and Metadata | Done |
+| 4.2 | Experiment Runner and Baselines | Done |
+| 4.3 | Developer Control Panel | Done |
+| 5.1 | PPO Training Harness | Done |
+| 5.2 | RL Policy Benchmarking | Done |
+| 5.3 | YAML Configs + Dark Control Panel | Done |
+| 6 | Causal-Constrained RL and Evaluation | Next |
+
+---
+
+## Tuning Reference
+
+**Physics constants** (`stratos/environment/state_model.py`):
+
+```python
+POWER_DRAW_RATE = 0.002
+HEAT_GAIN = 0.030
+COOLING_RATE = 0.005
+THERMAL_STRESS_COEFFICIENT = 0.015
+SAFE_TEMP_THRESHOLD = 0.55
+COMM_DEGRADATION_COEFFICIENT = 0.020
+CPU_CRITICAL_THRESHOLD = 0.45
+```
+
+**Fault injection** — fields on `RadiationProfile` in `stratos/environment/fault_injection.py`.
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete technical reference.
