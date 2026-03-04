@@ -135,12 +135,14 @@ class StratosEnv:
             )
 
         # --- 2. Action application [Phase 3] ---
-        # Resolve action: None → DO_NOTHING
-        resolved_action = (
-            ActionType.DO_NOTHING
-            if action is None
-            else (ActionType(action) if isinstance(action, int) else action)
-        )
+        # Resolve action: None → DO_NOTHING; coerce numpy int types to Python int
+        if action is None:
+            resolved_action = ActionType.DO_NOTHING
+        elif isinstance(action, ActionType):
+            resolved_action = action
+        else:
+            resolved_action = ActionType(int(action))
+
         working_state, action_effect = ActionProcessor.apply(
             resolved_action, working_state, self._step_count
         )

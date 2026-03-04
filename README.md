@@ -5,8 +5,8 @@
 
 A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. Designed to generate synthetic datasets for reinforcement learning research.
 
-> **Current status: Phase 3 — Action and Intervention System**
-> Deterministic core engine + fault injection + discrete recovery actions. No RL, no reward functions.
+> **Current status: Phase 4 — RL Interface and Dataset Generation**
+> Gymnasium-compatible env + SB3-ready + trajectory dataset logging. No RL policies included.
 
 ---
 
@@ -16,15 +16,18 @@ A structured simulation framework for studying radiation-induced fault recovery 
 stratos-environment/
 ├── stratos/
 │   ├── environment/
-│   │   ├── state_model.py      # Subsystem state + causal transition equations
+│   │   ├── state_model.py      # Subsystem state + causal transition
 │   │   ├── fault_injection.py  # Radiation fault injection (Phase 2)
 │   │   ├── actions.py          # Discrete action space (Phase 3)
-│   │   └── stratos_env.py      # Environment runner (reset / step / run)
-│   └── logs/
+│   │   ├── stratos_env.py      # Core environment runner
+│   │   └── gym_env.py          # Gymnasium wrapper (Phase 4)
+│   └── dataset/
+│       └── trajectory_logger.py # TrajectoryLogger + DatasetBuilder
 ├── tests/
 │   ├── test_phase1.py
 │   ├── test_phase2.py
-│   └── test_phase3.py
+│   ├── test_phase3.py
+│   └── test_phase4.py
 └── README.md
 ```
 
@@ -53,11 +56,13 @@ Battery drains
 ## Requirements
 
 - Python 3.10+
-- `numpy`
-- `pytest` (for tests only)
+- `numpy`, `pandas`
+- `gymnasium`, `stable-baselines3` (Phase 4 gym interface)
+- `pyarrow` (optional, for Parquet export)
+- `pytest` (tests only)
 
 ```bash
-pip install numpy pytest
+pip install numpy pandas gymnasium stable-baselines3 pyarrow pytest
 ```
 
 ---
@@ -89,22 +94,30 @@ print(f"Faults logged: {len(env.fault_log)}")
 print(f"Ended: {history[-1]['failure_reason']}")
 ```
 
-### Phase 3 — With recovery actions
+### Phase 4 — Gymnasium / SB3 RL training
 
 ```python
-from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES, ActionType
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_checker import check_env
+from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
 
-env = StratosEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["high"]))
+env = StratosGymEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
+check_env(env)                                      # SB3 compliance check
+model = PPO("MlpPolicy", env, verbose=1)
+model.learn(total_timesteps=50_000)
+```
 
-# Simple heuristic policy
-def policy(obs):
-    if obs["temperature"] > 0.70:    return ActionType.COOLING_MODE
-    elif obs["cpu_health"] < 0.50:   return ActionType.RESET_CPU
-    elif obs["temperature"] > 0.55:  return ActionType.REDUCE_LOAD
-    return ActionType.DO_NOTHING
+### Phase 4 — Dataset generation
 
-history = env.run(max_steps=2000, policy=policy)
-print(f"Survived: {env.step_count} steps")
+```python
+from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
+from stratos.dataset import DatasetBuilder
+
+env = StratosGymEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["high"]))
+builder = DatasetBuilder(env)
+df = builder.collect(n_episodes=100, seed=42)
+df.to_csv("stratos/logs/dataset.csv", index=False)
+print(df.shape, df.columns.tolist())
 ```
 
 ---
@@ -140,10 +153,11 @@ env = StratosEnv(fault_injector=FaultInjector(profile))
 python -m pytest tests/ -v
 ```
 
-**71 tests** (16 Phase 1 + 25 Phase 2 + 30 Phase 3) covering:
-- Long-run stability, causal degradation, failure triggering
-- Reproducibility under fixed seed, fault logging, fault effects
-- Action mechanics, trade-offs, policy comparison
+**112 tests** (16 + 25 + 30 + 41 Phase 4) covering:
+- Gym API compliance, obs/action spaces, reward design
+- Terminated vs truncated semantics
+- Trajectory logger and DatasetBuilder columns/export
+- SB3 PPO `check_env`, instantiation, short training, predict
 - Full backward compatibility across all phases
 
 ---
@@ -195,7 +209,7 @@ CPU_CRITICAL_THRESHOLD = 0.45  # cpu level below which comms degrade
 | Phase | Description | Status |
 |---|---|---|
 | 1 | Core State Engine | ✅ Done |
-| 2 | Fault Injection (SEU, Latch-up, Telemetry Corruption) | ✅ Done |
-| 3 | Action and Intervention System | ✅ Done |
-| 4 | RL Agent Interface (`gym.Env` wrapper) | 🔜 |
+| 2 | Radiation Fault Injection | ✅ Done |
+| 3 | Action & Intervention System | ✅ Done |
+| 4 | RL Interface + Dataset Generation | ✅ Done |
 | 5 | Causal-Constrained RL & Evaluation | 🔜 |
