@@ -12,17 +12,20 @@ logger.log_step(step, obs_array, true_state, fault_event, action_int, reward, te
 df = logger.to_dataframe()
 logger.to_csv("logs/ep0.csv")
 
-# Multi-episode collection:
+# Multi-episode collection with auto-save:
 builder = DatasetBuilder(gym_env)
-df = builder.collect(n_episodes=100)
-df.to_csv("logs/dataset.csv", index=False)
+df = builder.collect(
+    n_episodes=100,
+    seed=42,
+    save_path="stratos/logs",       # directory → auto-named .parquet + metadata.json
+    policy_name="heuristic",
+)
 """
 
 from __future__ import annotations
 
-import csv
 import os
-from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import List, Optional
 
 import numpy as np
@@ -31,6 +34,20 @@ import pandas as pd
 from stratos.environment.state_model import SubsystemState
 from stratos.environment.fault_injection import FaultEvent
 from stratos.environment.actions import ActionType
+from .experiment_metadata import ExperimentMetadata
+
+
+# ---------------------------------------------------------------------------
+# Filename helpers
+# ---------------------------------------------------------------------------
+
+def generate_dataset_filename(fmt: str = "parquet") -> str:
+    """
+    Return a timestamped dataset filename.
+    Example: ``stratos_dataset_2026_03_05_14_32.parquet``
+    """
+    ts = datetime.now(timezone.utc).strftime("%Y_%m_%d_%H_%M")
+    return f"stratos_dataset_{ts}.{fmt}"
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +187,10 @@ class DatasetBuilder:
         n_episodes: int = 100,
         policy=None,
         seed: Optional[int] = None,
+        save_path: Optional[str] = None,
+        fmt: str = "parquet",
+        policy_name: str = "random",
+        extra_metadata: Optional[dict] = None,
     ) -> pd.DataFrame:
         """
         Collect trajectory data across N episodes.
@@ -179,9 +200,27 @@ class DatasetBuilder:
         n_episodes : int
             Number of episodes to run.
         policy : callable | None
-            `policy(obs: np.ndarray) -> int`. None → uniform random actions.
+            ``policy(obs: np.ndarray) -> int``. None → uniform random actions.
         seed : int | None
-            Base seed for episode resets (episode i uses seed+i for reproducibility).
+            Base seed for episode resets (episode i uses seed+i).
+        save_path : str | None
+            Where to persist the dataset after collection.
+
+            - **Directory path** (e.g. ``"stratos/logs"``) — dataset is saved
+              as ``<dir>/stratos_dataset_<timestamp>.<fmt>`` and metadata is
+              written to ``<dir>/stratos_dataset_<timestamp>_metadata.json``.
+            - **Full file path** (e.g. ``"logs/run1.csv"``) — dataset written
+              to that exact path; metadata written alongside as
+              ``"logs/run1_metadata.json"``.
+            - None → dataset returned only in memory, nothing written.
+
+        fmt : str
+            Export format when save_path is a directory: ``"parquet"`` (default)
+            or ``"csv"``.
+        policy_name : str
+            Human-readable policy label embedded in metadata JSON.
+        extra_metadata : dict | None
+            Additional key-value pairs to embed in the metadata JSON.
 
         Returns
         -------
@@ -245,4 +284,68 @@ class DatasetBuilder:
 
             all_frames.append(logger.to_dataframe())
 
-        return pd.concat(all_frames, ignore_index=True)
+        df = pd.concat(all_frames, ignore_index=True)
+
+        # ------------------------------------------------------------------
+        # Auto-persist if save_path provided
+        # ------------------------------------------------------------------
+        if save_path is not None:
+            resolved_path, meta_path = self._resolve_paths(save_path, fmt)
+            self._write_dataset(df, resolved_path)
+
+            meta = ExperimentMetadata.capture(
+                env=self._env,
+                n_episodes=n_episodes,
+                seed=seed,
+                policy_name=policy_name,
+                extra=extra_metadata,
+            )
+            meta.save(meta_path)
+
+        return df
+
+    # ------------------------------------------------------------------
+    # Private helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _resolve_paths(save_path: str, fmt: str) -> tuple[str, str]:
+        """
+        Determine dataset and metadata file paths from save_path.
+
+        If save_path is a directory (or doesn't end with a known extension),
+        generate a timestamped filename inside it. If it ends with .csv or
+        .parquet, use it directly.
+        """
+        known_exts = (".csv", ".parquet")
+        _, ext = os.path.splitext(save_path)
+
+        if ext.lower() in known_exts:
+            # Explicit file path
+            dataset_path = save_path
+            base = os.path.splitext(save_path)[0]
+            meta_path   = base + "_metadata.json"
+        else:
+            # Directory — generate timestamped name
+            filename = generate_dataset_filename(fmt)
+            dataset_path = os.path.join(save_path, filename)
+            base = os.path.splitext(dataset_path)[0]
+            meta_path   = base + "_metadata.json"
+
+        return dataset_path, meta_path
+
+    @staticmethod
+    def _write_dataset(df: pd.DataFrame, path: str) -> None:
+        """Write DataFrame to path; auto-detect format from extension."""
+        os.makedirs(os.path.dirname(path) if os.path.dirname(path) else ".", exist_ok=True)
+        _, ext = os.path.splitext(path)
+        if ext.lower() == ".csv":
+            df.to_csv(path, index=False)
+        else:
+            try:
+                import pyarrow  # noqa: F401
+                df.to_parquet(path, index=False)
+            except ImportError:
+                # Fallback to CSV if pyarrow not available
+                csv_fallback = os.path.splitext(path)[0] + ".csv"
+                df.to_csv(csv_fallback, index=False)
