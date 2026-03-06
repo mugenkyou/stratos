@@ -8,6 +8,7 @@ Run with:  streamlit run stratos/developer_control/control_panel.py
 
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -103,8 +104,7 @@ st.markdown("""
   }
 
   /* ---- Inputs ---- */
-  .stTextInput input, .stNumberInput input,
-  .stSelectbox select, [data-baseweb="select"] {
+  .stTextInput input, .stNumberInput input {
       background-color: #1C1F26 !important;
       color: #EAEAEA !important;
       border: 1px solid #2A2E38 !important;
@@ -156,6 +156,17 @@ st.markdown("""
 </style>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
 """, unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# ANSI escape code stripper (SB3 outputs colour codes to stdout)
+# ---------------------------------------------------------------------------
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mGKHF]")
+
+def _strip_ansi(text: str) -> str:
+    """Remove ANSI terminal escape codes from a string."""
+    return _ANSI_RE.sub("", text)
+
 
 # ---------------------------------------------------------------------------
 # Sidebar — navigation and system status
@@ -279,11 +290,11 @@ if page == "Experiment Launcher":
         if res.returncode == 0:
             st.success("Training complete.")
             with st.expander("Training log"):
-                st.code(res.stdout[-4000:], language=None)
+                st.code(_strip_ansi(res.stdout[-4000:]), language=None)
         else:
             st.error("Training failed.")
             with st.expander("Error log"):
-                st.code(res.stderr[-3000:], language=None)
+                st.code(_strip_ansi(res.stderr[-3000:]), language=None)
 
     st.markdown("---")
     st.markdown("## Model Evaluation")

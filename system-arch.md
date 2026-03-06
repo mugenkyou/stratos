@@ -1,145 +1,194 @@
-# STRATOS Project
+# STRATOS System Architecture
 
-## Architecture and System Overview
+## 1. System Vision
 
----
+STRATOS is a structured simulation and autonomous decision framework designed to evaluate radiation-induced fault recovery in satellite subsystems. The system combines a physics-accurate subsystem model with reinforcement learning to benchmark recovery performance across multiple policy types.
 
-# 1. System Vision
-
-STRATOS is a structured simulation and autonomous decision framework designed to evaluate radiation-induced fault recovery in satellite subsystems. The system combines a controlled satellite environment model with reinforcement learning and structured causal reasoning to benchmark recovery performance against traditional rule-based methods.
-
-The architecture is modular by design. Each component is independently testable and replaceable, ensuring scalability and maintainability throughout the two-semester development cycle.
+The architecture is modular by design. Each component is independently testable and replaceable.
 
 ---
 
-# 2. High-Level Architecture
+## 2. High-Level Architecture
 
-The STRATOS system is divided into five primary layers:
-
-1. Simulation Environment Layer
-2. Fault Injection Layer
-3. Decision Layer (Agent Layer)
-4. Evaluation and Metrics Layer
-5. Optional Hardware Integration Layer
-
-Each layer has a clearly defined responsibility and interface.
-
----
-
-# 3. Simulation Environment Layer
-
-The Simulation Environment Layer models the internal behavior of satellite subsystems using a discrete time-step dynamical system.
-
-Subsystems modeled include:
-
-* Power subsystem (battery state, energy consumption)
-* Thermal subsystem (temperature evolution)
-* Processing subsystem (CPU health, memory integrity)
-* Communication subsystem (signal reliability)
-
-At each time step, subsystem states evolve based on:
-
-* Previous state values
-* Causal dependencies between subsystems
-* Radiation-induced disturbances
-* Applied recovery actions
-
-The environment exposes a standardized interaction interface (reset, step) compatible with reinforcement learning frameworks.
+```
+Physics Simulation          stratos/environment/state_model.py
+        |
+Radiation Fault Model       stratos/environment/fault_injection.py
+        |
+Recovery Action Layer       stratos/environment/actions.py
+        |
+Core Simulation Loop        stratos/environment/stratos_env.py
+        |
+Gym RL Interface            stratos/environment/gym_env.py     (reward_v1 | reward_v2)
+        |
+Reward Modules              stratos/rewards/reward_v1.py  |  stratos/rewards/reward_v2.py
+        |
+Dataset Generator           stratos/dataset/trajectory_logger.py
+        |
+Experiment Runner           stratos/experiments/experiment_runner.py
+        |
+Baseline Policies           stratos/policies/baselines.py
+        |
+RL Training Harness         training/train_ppo.py
+        |
+RL Evaluation               training/evaluate_rl_policy.py
+        |
+Developer Dashboard         stratos/developer_control/control_panel.py
+```
 
 ---
 
-# 4. Fault Injection Layer
+## 3. Simulation Environment Layer
 
-The Fault Injection Layer introduces radiation-like disturbances into the environment.
+The Simulation Environment Layer models satellite subsystem behaviour as a discrete-time dynamical system.
 
-Fault types include:
+**Subsystems modelled:**
+- Power subsystem (battery_soc, current_draw, solar_charge)
+- Thermal subsystem (cpu_temperature, power_temperature)
+- Processing subsystem (cpu_load, memory_integrity)
+- Communication subsystem (signal_stability)
 
-* Single Event Upset (transient computational corruption)
-* Latch-up event (power surge and thermal escalation)
-* Telemetry corruption (sensor-level distortion)
+**Observation space:** Box(shape=(13,), float32) — all values normalised to [0, 1].
+13 dimensions: 7 continuous state variables + 5 binary fault flags + radiation_intensity.
 
-Fault injection is stochastic but parameter-controlled, allowing reproducible experimental conditions under varying radiation intensity scenarios.
-
-Faults propagate through subsystem equations rather than being independently scripted, preserving cause–effect consistency.
-
----
-
-# 5. Decision Layer (Agent Layer)
-
-The Decision Layer determines recovery actions based on observed telemetry.
-
-Three decision strategies are supported:
-
-* Rule-Based FDIR (static thresholds and predefined logic)
-* Standard Reinforcement Learning (model-free policy learning)
-* Causal-Constrained Reinforcement Learning (RL guided by structured causal relationships)
-
-The agent receives observed telemetry and outputs a recovery action at each time step. Actions may include load reduction, subsystem reset, mode switching, or reconfiguration.
-
-Training of reinforcement learning agents occurs externally (cloud or development machine). During deployment, inference-only models may be executed on embedded hardware platforms.
+**Step cycle:**
+1. FaultInjector.sample(state) — state-dependent radiation faults
+2. ActionProcessor.apply(action) — recovery action modifies state
+3. SubsystemPhysics.step() — causal transition equations
+4. check_failure() — episode ends if threshold breached
+5. _get_observation() — noisy telemetry → 13D observation vector
+6. compute_reward() — reward_v1 or reward_v2
 
 ---
 
-# 6. Evaluation and Metrics Layer
+## 4. Fault Injection Layer
 
-The Evaluation Layer benchmarks performance across decision strategies using standardized metrics.
+Five fault types with state-dependent stochastic probabilities:
 
-Key evaluation objectives:
+| Fault | Effect |
+|---|---|
+| SEU (Single Event Upset) | memory_integrity degradation |
+| LATCH_UP | current_draw spike |
+| THERMAL_RUNAWAY | escalating cpu_temperature |
+| MEMORY_FAULT | memory_integrity degradation |
+| POWER_FAULT | battery_soc drain |
 
-* Measure recovery success rate
-* Measure time to stabilize
-* Measure intervention efficiency
-* Compare system uptime
-* Conduct ablation analysis to validate causal contribution
-
-All strategies are evaluated under identical fault distributions and environmental conditions to ensure fairness.
-
----
-
-# 7. Optional Hardware Integration Layer
-
-The architecture supports optional hardware-in-the-loop validation using a Raspberry Pi as a surrogate onboard computer.
-
-In this configuration:
-
-* The simulation runs on the development system.
-* Telemetry is transmitted to the Raspberry Pi.
-* The Raspberry Pi executes inference using the trained model.
-* Selected actions are returned to the simulation.
-
-This layer validates embedded feasibility without altering the core simulation logic.
+Probabilities scale with radiation intensity, cpu_temperature, power_temperature, and fault history. Each fault type sets a binary flag in the observation vector to inform the agent.
 
 ---
 
-# 8. Data Flow Overview
+## 5. Decision Layer (Agent Layer)
 
-The system operates in a closed-loop cycle:
+**Action space:** Discrete(7)
 
-1. Simulation updates subsystem state.
-2. Fault injection may modify state.
-3. Observed telemetry is generated.
-4. Agent selects recovery action.
-5. Action is applied to environment.
-6. Metrics are logged.
+| Action | Purpose |
+|---|---|
+| NO_ACTION | Nominal operation |
+| SUBSYSTEM_RESET | Clear fault state |
+| MEMORY_SCRUB | Repair memory integrity |
+| LOAD_SHEDDING | Reduce cpu_load and current_draw |
+| POWER_CYCLE | Clear latch-up and power faults |
+| THERMAL_THROTTLING | Reduce cpu_temperature |
+| ISOLATE_SUBSYSTEM | Emergency isolation |
 
-This cycle continues until mission termination or recovery completion.
-
----
-
-# 9. Design Principles
-
-The STRATOS architecture is guided by the following principles:
-
-* Modularity: Each component can be developed independently.
-* Reproducibility: Experiments must be repeatable under fixed configurations.
-* Measurability: All performance improvements must be quantified.
-* Scope Control: Hardware integration does not interfere with core algorithm development.
-* Research Focus: Priority is given to demonstrating measurable improvement over rule-based baselines.
+**Policies supported:**
+- Rule-based heuristic (threshold-driven)
+- Random baseline
+- No-action baseline
+- PPO (Proximal Policy Optimisation via Stable-Baselines3)
 
 ---
 
-# 10. System Positioning
+## 6. Reward Layer
 
-STRATOS is positioned as a simulation-based research framework with optional embedded validation capability. It is not a flight-certified satellite system. Instead, it provides a controlled experimental platform for studying causal reinforcement learning in radiation-induced fault recovery scenarios.
+Two reward functions, selectable at environment construction via `reward_version='v1'` or `'v2'`:
 
-The architecture ensures scalability from basic simulation experiments to advanced causal-RL benchmarking without requiring structural redesign.
+**reward_v1 (baseline):**
+```
+R = +1.0 (survival) - action_cost - 50.0 (on failure)
+```
+
+**reward_v2 (research-grade, default):**
+```
+R = 1.0·uptime - 2.0·fault_severity - 0.3·energy_usage
+      - 1.5·recovery_latency - 0.1·action_cost  [- 50 on failure]
+Range: [-3.5, +1] per step
+```
+
+---
+
+## 7. Evaluation and Metrics Layer
+
+The ExperimentRunner collects multi-episode trajectories and computes:
+
+| Metric | Description |
+|---|---|
+| mean_survival | Average steps per episode |
+| failure_rate | Fraction of episodes ending in failure |
+| avg_total_reward | Mean total reward per episode |
+| fault_recovery_rate | Fraction of fault steps followed by a clean step |
+| energy_usage | Mean current_draw across all steps |
+| action_distribution | Fraction of steps per action |
+
+Results are persisted to `runs/<experiment_name>/` as `dataset.csv`, `metadata.json`, and `summary.json`.
+
+---
+
+## 8. Developer Dashboard
+
+A Streamlit-based 6-page research control panel accessible at `http://localhost:8501`:
+
+| Page | Purpose |
+|---|---|
+| Experiment Launcher | Train PPO + evaluate models |
+| Policy Comparison | Run and compare baselines |
+| Training Visualization | Reward and survival curves |
+| Action Distribution | Action usage histograms |
+| Experiment History | Browse all runs/ summaries |
+| Dataset Viewer | Preview CSV + metadata |
+
+Run with:
+```bash
+streamlit run stratos/developer_control/control_panel.py
+```
+
+---
+
+## 9. Data Flow
+
+```
+1. Simulation updates subsystem state
+2. Fault injection may modify state (state-dependent probability)
+3. Observed telemetry is generated (13D obs vector, with noise)
+4. Agent selects recovery action (0–6)
+5. Action is applied to environment
+6. Reward is computed (reward_v1 or reward_v2)
+7. Step is logged to TrajectoryLogger
+```
+
+---
+
+## 10. Design Principles
+
+- **Modularity**: Each component independently testable and replaceable
+- **Reproducibility**: Fixed seeds produce identical trajectories
+- **Backward compatibility**: reward_v1 always available for baselines
+- **Research focus**: Measurable improvement over rule-based baselines
+- **Scope control**: Physics never changed outside a versioned phase
+
+---
+
+## 11. Project Status
+
+| Phase | Description | Status |
+|---|---|---|
+| 1 | Core State Engine | Done |
+| 2 | Radiation Fault Injection | Done |
+| 2.5 | Extended Physics (13D obs) | Done |
+| 3 | 7-Action Control System | Done |
+| 4 | RL Interface + Dataset Pipeline | Done |
+| 4.3 | 5 Fault Types + State-Dependent Probabilities | Done |
+| 5 | Multi-Objective Reward v2 | Done |
+| 5.x | PPO Training + Benchmarking | Done |
+| 6 | RL Experiment Pipeline + Dashboard | Done |
+| 7 | Causal-Constrained RL | Next |

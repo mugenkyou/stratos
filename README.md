@@ -3,10 +3,10 @@
 > **License: Proprietary — All Rights Reserved.**
 > This software may not be used, copied, modified, or distributed without explicit written permission from the author. See [LICENSE](./LICENSE) for full terms.
 
-A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. STRATOS provides a complete pipeline from physics simulation through reinforcement learning training, baseline benchmarking, and reproducible experiment management.
+A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. STRATOS provides a complete pipeline from physics simulation through reinforcement learning training, policy benchmarking, and reproducible experiment management.
 
-> **Current status: Phase 5.3 — Complete**
-> Environment + RL + dataset pipeline + benchmarking + experiment runner + reproducibility + developer UI.
+> **Current status: Phase 6 — Complete**
+> Environment + 5 fault types + 7 actions + 13D obs + reward_v2 + PPO training + experiment pipeline + developer dashboard.
 
 ---
 
@@ -21,17 +21,19 @@ Recovery Action Layer       stratos/environment/actions.py
         |
 Gym RL Interface            stratos/environment/gym_env.py
         |
+Reward Modules              stratos/rewards/reward_v1.py  |  reward_v2.py
+        |
 Dataset Generator           stratos/dataset/trajectory_logger.py
         |
 Experiment Runner           stratos/experiments/experiment_runner.py
         |
-Baseline Benchmarking       stratos/policies/baselines.py
+Baseline Policies           stratos/policies/baselines.py
         |
-RL Training Harness         training/train_ppo.py
+RL Training                 training/train_ppo.py
         |
-Reproducible Configs        training/configs/ppo_{low,medium,high}.yaml
+RL Evaluation               training/evaluate_rl_policy.py
         |
-Developer Control Panel     stratos/developer_control/control_panel.py
+Developer Dashboard         stratos/developer_control/control_panel.py
 ```
 
 ---
@@ -44,38 +46,44 @@ stratos-environment/
 +-- stratos/
 |   +-- environment/            Physics + RL interface
 |   |   +-- state_model.py      Subsystem state + causal transitions
-|   |   +-- fault_injection.py  Radiation fault injection (SEU, latch-up, telemetry)
-|   |   +-- actions.py          Discrete recovery actions
+|   |   +-- fault_injection.py  5 fault types, state-dependent probabilities
+|   |   +-- actions.py          7 discrete recovery actions + ACTION_COSTS
 |   |   +-- stratos_env.py      Core simulation loop
-|   |   +-- gym_env.py          Gymnasium-compatible wrapper
+|   |   +-- gym_env.py          Gymnasium-compatible wrapper (reward_version)
+|   |
+|   +-- rewards/                Pluggable reward modules
+|   |   +-- reward_v1.py        Baseline survival reward
+|   |   +-- reward_v2.py        Multi-objective research reward
 |   |
 |   +-- dataset/                Trajectory logging + export
 |   |   +-- trajectory_logger.py   TrajectoryLogger + DatasetBuilder
 |   |   +-- experiment_metadata.py Experiment config capture -> JSON
 |   |
 |   +-- experiments/            Structured experiment execution
-|   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary + metrics
+|   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary
 |   |
 |   +-- policies/               Baseline reference policies
 |   |   +-- baselines.py        no_action, random, heuristic
 |   |
-|   +-- developer_control/      Developer launcher UI
-|       +-- control_panel.py    Streamlit control panel
+|   +-- developer_control/
+|       +-- control_panel.py    6-page Streamlit dashboard (sidebar nav)
 |
 +-- training/                   RL training + evaluation scripts
-|   +-- train_ppo.py            PPO training (CLI + YAML config)
+|   +-- train_ppo.py            PPO training (CLI + YAML, --reward-version, --profile storm)
 |   +-- evaluate_model.py       Single-model evaluation
-|   +-- evaluate_rl_policy.py   PPO vs baselines benchmark
+|   +-- evaluate_rl_policy.py   PPO vs 4 baselines benchmark
 |   +-- configs/
 |       +-- ppo_low.yaml
 |       +-- ppo_medium.yaml
 |       +-- ppo_high.yaml
 |
-+-- tests/                      176 tests across all phases
++-- tests/                      394 tests across all phases (gitignored)
 +-- runs/                       Experiment outputs (gitignored)
 +-- .streamlit/config.toml      Dark theme configuration
 +-- README.md
 +-- ARCHITECTURE.md
++-- system-arch.md
++-- context.md
 +-- .gitignore
 ```
 
@@ -91,34 +99,48 @@ pip install numpy pandas gymnasium stable-baselines3 streamlit pyyaml pyarrow py
 
 ---
 
-## Subsystems and Causal Chain
+## MDP Definition
 
-Each timestep evolves through a deterministic causal chain:
-
-```
-Battery drains
-    -> Temperature rises
-        -> CPU health degrades
-            -> Communication health degrades
-```
-
-| Variable | Range | Failure threshold |
-|---|---|---|
-| `battery_level` | [0, 1] | < 0.10 |
-| `temperature` | [0, 1] | > 0.90 |
-| `cpu_health` | [0, 1] | < 0.15 |
-| `communication_health` | [0, 1] | < 0.10 |
+| Property | Value |
+|---|---|
+| State space | R^13 (Box, float32, normalised [0,1]) |
+| Action space | Discrete(7) |
+| Reward | reward_v2 multi-objective (default) or reward_v1 baseline |
+| Gamma | 0.99 |
 
 ---
 
-## Recovery Actions
+## Observation Space (13D)
 
-| Action | Battery | Temp | CPU | Comms | Use when |
-|---|---|---|---|---|---|
-| `DO_NOTHING` | — | — | — | — | Nominal conditions |
-| `REDUCE_LOAD` | -0.005 | -0.08 | +0.04 | — | Temperature rising |
-| `RESET_CPU` | -0.015 | — | +0.20 | -0.10 | CPU critical |
-| `COOLING_MODE` | -0.010 | -0.12 | — | — | High temperature |
+| Index | Variable | Description |
+|---|---|---|
+| 0 | `battery_soc` | Battery state of charge |
+| 1 | `cpu_temperature` | CPU thermal state |
+| 2 | `power_temperature` | Power unit thermal state |
+| 3 | `cpu_load` | Processing load |
+| 4 | `current_draw` | Power consumption |
+| 5 | `memory_integrity` | Memory health |
+| 6 | `signal_stability` | Comms link quality |
+| 7 | `seu_flag` | SEU fault active (0/1) |
+| 8 | `latchup_flag` | Latch-up fault active (0/1) |
+| 9 | `thermal_fault_flag` | Thermal runaway active (0/1) |
+| 10 | `memory_fault_flag` | Memory fault active (0/1) |
+| 11 | `power_fault_flag` | Power distribution fault active (0/1) |
+| 12 | `radiation_intensity` | Radiation profile intensity |
+
+---
+
+## Recovery Actions (7)
+
+| ID | Action | Cost | Use when |
+|---|---|---|---|
+| 0 | `NO_ACTION` | 0.0 | Nominal |
+| 1 | `SUBSYSTEM_RESET` | 0.5 | Fault active |
+| 2 | `MEMORY_SCRUB` | 0.4 | SEU / memory fault |
+| 3 | `LOAD_SHEDDING` | 0.3 | High load / current |
+| 4 | `POWER_CYCLE` | 0.8 | Latch-up / power fault |
+| 5 | `THERMAL_THROTTLING` | 0.2 | High temperature |
+| 6 | `ISOLATE_SUBSYSTEM` | 1.0 | Cascading failure |
 
 ---
 
@@ -129,6 +151,23 @@ Battery drains
 | `low` | 0.02 | 0.01 | ~200 steps |
 | `medium` | 0.06 | 0.03 | ~120 steps |
 | `high` | 0.12 | 0.06 | ~51 steps |
+| `storm` | 0.30+ | 0.15+ | ~20 steps |
+
+---
+
+## Reward Functions
+
+### reward_v1 (baseline)
+```
+R = +1.0 (survival) - action_cost - 50.0 (on failure)
+```
+
+### reward_v2 (default, research-grade)
+```
+R = 1.0·uptime - 2.0·fault_severity - 0.3·energy_usage
+      - 1.5·recovery_latency - 0.1·action_cost  [- 50 on failure]
+```
+All components normalised to [0, 1]. Non-terminal range: [-3.5, +1].
 
 ---
 
@@ -149,7 +188,10 @@ print(f"Survived: {env.step_count} steps")
 ```python
 from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
 
-env = StratosGymEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
+env = StratosGymEnv(
+    fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]),
+    reward_version="v2",   # or "v1"
+)
 obs, info = env.reset()
 obs, reward, terminated, truncated, info = env.step(0)
 ```
@@ -161,26 +203,22 @@ obs, reward, terminated, truncated, info = env.step(0)
 python training/train_ppo.py training/configs/ppo_medium.yaml
 
 # Via CLI
-python training/train_ppo.py --profile medium --timesteps 100000 --seed 42
-# Saves to: runs/models/ppo_medium_seed42.zip
+python training/train_ppo.py --profile medium --reward-version v2 --timesteps 200000 --seed 42
+# Saves to: runs/models/ppo_medium_v2_seed42.zip
 ```
 
 ### 4. Evaluate and benchmark
 
 ```bash
-# Single model evaluation
-python training/evaluate_model.py \
-    --model-path runs/models/ppo_medium_seed42 \
-    --episodes 20 \
-    --compare-baseline
-
-# PPO vs all baselines
 python training/evaluate_rl_policy.py \
-    --model-path runs/models/ppo_medium_seed42 \
-    --radiation-profile medium \
+    --model-path runs/models/ppo_medium_v2_seed42 \
+    --radiation-profile high \
+    --reward-version v2 \
     --episodes 50 \
     --experiment-name rl_vs_baselines
 ```
+
+Output table shows: Mean Survival, Failure Rate, Avg Reward, Fault Recovery Rate, Energy Usage.
 
 ### 5. Run baseline comparison
 
@@ -199,37 +237,17 @@ results = runner.run_comparison(
     n_episodes=50, seed=42,
 )
 for name, s in results.items():
-    print(f"{name}: mean_survival={s.mean_survival:.1f}  failure_rate={s.failure_rate:.1%}")
+    print(f"{name}: mean_survival={s.mean_survival:.1f}  fault_recovery={s.fault_recovery_rate:.1%}")
 ```
 
 ### 6. Developer control panel
 
 ```bash
 streamlit run stratos/developer_control/control_panel.py
+# Opens at http://localhost:8501
 ```
 
-Opens at http://localhost:8501 with sections for RL training, model evaluation, baseline experiments, and dataset generation.
-
----
-
-## Experiment Configs (YAML)
-
-```yaml
-# training/configs/ppo_medium.yaml
-experiment_name: ppo_medium
-radiation_profile: medium
-timesteps: 200000
-seed: 42
-
-ppo:
-  learning_rate: 0.0003
-  gamma: 0.99
-  n_steps: 2048
-  batch_size: 64
-  ent_coef: 0.01
-```
-
-All fields are overridable via CLI. Model is saved as `runs/models/{experiment_name}_seed{seed}.zip`.
+Six pages: Experiment Launcher, Policy Comparison, Training Visualization, Action Distribution, Experiment History, Dataset Viewer.
 
 ---
 
@@ -238,7 +256,7 @@ All fields are overridable via CLI. Model is saved as `runs/models/{experiment_n
 ```
 runs/
 +-- models/
-|   +-- ppo_medium_seed42.zip
+|   +-- ppo_medium_v2_seed42.zip
 +-- rl_vs_baselines/
     +-- comparison.json
     +-- no_action/   dataset.csv  metadata.json  summary.json
@@ -255,16 +273,18 @@ runs/
 |---|---|
 | `mean_survival` | Average steps per episode |
 | `median_survival` | Median steps |
-| `failure_rate` | Fraction of episodes ending in subsystem failure |
+| `failure_rate` | Fraction of episodes ending in failure |
 | `avg_total_reward` | Mean total reward per episode |
 | `avg_step_reward` | Mean per-step reward |
-| `action_distribution` | Fraction of steps per action type |
+| `fault_recovery_rate` | Fraction of fault steps followed by a clean step |
+| `energy_usage` | Mean `obs_current_draw` across all steps |
+| `action_distribution` | Fraction of steps per action |
 
 ---
 
 ## PPO Hyperparameters
 
-| Parameter | Value |
+| Parameter | Default |
 |---|---|
 | Policy | MlpPolicy |
 | Learning rate | 3e-4 |
@@ -281,17 +301,11 @@ runs/
 ## Running Tests
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest tests/ -q
+# 394 passed in ~8s
 ```
 
-176 tests across all phases (Phase 1-4.2), covering:
-- Physics correctness and causal chain
-- Fault injection and reproducibility
-- Action mechanics and trade-offs
-- Gym API compliance and SB3 compatibility
-- Dataset export, metadata, and persistence
-- Experiment runner and evaluation metrics
-- Baseline policy behaviour
+Tests cover: physics correctness, fault injection, action mechanics, gym API compliance, SB3 compatibility, dataset export, experiment runner, reward_v1/v2 components, all 5 fault types, v1/v2 switching.
 
 ---
 
@@ -300,33 +314,14 @@ python -m pytest tests/ -v
 | Phase | Description | Status |
 |---|---|---|
 | 1 | Core State Engine | Done |
-| 2 | Radiation Fault Injection | Done |
-| 3 | Action and Intervention System | Done |
+| 2 | Radiation Fault Injection (SEU, latch-up, telemetry) | Done |
+| 2.5 | Extended Physics (13D obs, battery correction) | Done |
+| 3 | 7-Action Control System | Done |
 | 4 | RL Interface + Dataset Generation | Done |
-| 4.1 | Dataset Persistence and Metadata | Done |
-| 4.2 | Experiment Runner and Baselines | Done |
-| 4.3 | Developer Control Panel | Done |
-| 5.1 | PPO Training Harness | Done |
-| 5.2 | RL Policy Benchmarking | Done |
-| 5.3 | YAML Configs + Dark Control Panel | Done |
-| 6 | Causal-Constrained RL and Evaluation | Next |
-
----
-
-## Tuning Reference
-
-**Physics constants** (`stratos/environment/state_model.py`):
-
-```python
-POWER_DRAW_RATE = 0.002
-HEAT_GAIN = 0.030
-COOLING_RATE = 0.005
-THERMAL_STRESS_COEFFICIENT = 0.015
-SAFE_TEMP_THRESHOLD = 0.55
-COMM_DEGRADATION_COEFFICIENT = 0.020
-CPU_CRITICAL_THRESHOLD = 0.45
-```
-
-**Fault injection** — fields on `RadiationProfile` in `stratos/environment/fault_injection.py`.
+| 4.3 | 5 Fault Types + State-Dependent Probabilities | Done |
+| 5 | Multi-Objective Reward v2 | Done |
+| 5.x | PPO Training + Benchmarking + YAML Configs | Done |
+| 6 | RL Experiment Pipeline + Developer Dashboard | Done |
+| 7 | Causal-Constrained RL | Next |
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete technical reference.
