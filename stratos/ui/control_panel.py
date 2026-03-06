@@ -285,16 +285,33 @@ if page == "Experiment Launcher":
                 "--seed", str(int(l_seed)), "--reward-version", l_rv])
         if l_save.strip():
             cmd += ["--save-path", l_save.strip()]
-        with st.spinner("Training in progress..."):
-            res = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
-        if res.returncode == 0:
-            st.success("Training complete.")
-            with st.expander("Training log"):
-                st.code(_strip_ansi(res.stdout[-4000:]), language=None)
-        else:
-            st.error("Training failed.")
-            with st.expander("Error log"):
-                st.code(_strip_ansi(res.stderr[-3000:]), language=None)
+        
+        stop_btn = st.button("🛑 Stop Training")
+        st.markdown("### Training Logs")
+        log_expander = st.expander("Live Output", expanded=True)
+        log_box = log_expander.empty()
+        
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT
+        )
+        
+        logs = []
+        try:
+            for line in iter(proc.stdout.readline, ''):
+                logs.append(line)
+                if len(logs) > 100:
+                    logs.pop(0)
+                log_box.code(_strip_ansi("".join(logs)), language=None)
+                
+            proc.wait()
+            if proc.returncode == 0:
+                st.success("Training complete.")
+            else:
+                st.error("Training failed.")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait()
 
     st.markdown("---")
     st.markdown("## Model Evaluation")
