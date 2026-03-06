@@ -43,6 +43,7 @@ from .state_model import SubsystemState, StateBounds
 from .fault_injection import FaultInjector, RadiationProfile
 from .actions import ActionType, ACTION_COSTS
 from ..rewards.reward_v1 import compute_reward as _reward_v1
+from ..rewards.reward_v2 import compute_reward as _reward_v2
 
 
 # ---------------------------------------------------------------------------
@@ -83,12 +84,20 @@ class StratosGymEnv(gym.Env):
 
     def __init__(
         self,
-        fault_injector: Optional[FaultInjector] = None,
-        initial_state: Optional[SubsystemState] = None,
-        bounds: Optional[StateBounds] = None,
-        max_steps: int = 1000,
-        seed: Optional[int] = None,
+        fault_injector:  Optional[FaultInjector]  = None,
+        initial_state:   Optional[SubsystemState]  = None,
+        bounds:          Optional[StateBounds]      = None,
+        max_steps:       int                        = 1000,
+        seed:            Optional[int]              = None,
+        reward_version:  str                        = "v2",
     ) -> None:
+        """
+        Parameters
+        ----------
+        reward_version : str
+            'v2' (default) — multi-objective structured reward (reward_v2).
+            'v1'           — simple survival/action-cost/failure reward (reward_v1).
+        """
 
         super().__init__()
 
@@ -101,6 +110,7 @@ class StratosGymEnv(gym.Env):
         )
         self._injector = fault_injector
         self._radiation_intensity: float = self._compute_radiation_intensity()
+        self._reward_version: str = reward_version.lower()
 
         # --- Spaces ---
         self.observation_space = spaces.Box(
@@ -171,15 +181,19 @@ class StratosGymEnv(gym.Env):
         terminated = done and not reason.startswith("MAX_STEPS")
         truncated  = done and reason.startswith("MAX_STEPS")
 
-        # Compute reward via canonical reward module (reward_v1)
-        reward, reward_components = _reward_v1(action, terminated)
+        # Compute reward via selected reward version
+        if self._reward_version == "v2":
+            reward, reward_components = _reward_v2(obs_dict, action, terminated)
+        else:  # v1 (baseline)
+            reward, reward_components = _reward_v1(action, terminated)
 
         info = {
             **core_info,
             "terminated":         terminated,
             "truncated":          truncated,
             "reward":             reward,
-            **reward_components,   # reward_survival, reward_action_cost, reward_failure_penalty
+            "reward_version":     self._reward_version,
+            **reward_components,
         }
 
         return obs, reward, terminated, truncated, info
