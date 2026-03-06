@@ -137,23 +137,23 @@ results = runner.run_comparison(
 # Print results table
 # ---------------------------------------------------------------------------
 
-print(f"\n{'─'*72}")
+print(f"\n{'-'*72}")
 print(f"  {'Policy':<12}  {'Mean Surv':>10}  {'Failure':>8}  "
       f"{'Avg Reward':>11}  {'FaultRecov':>10}  {'Energy':>8}")
-print(f"  {'':─<12}  {'':─>10}  {'':─>8}  {'':─>11}  {'':─>10}  {'':─>8}")
+print(f"  {'-'*12}  {'-'*10}  {'-'*8}  {'-'*11}  {'-'*10}  {'-'*8}")
 for name, s in results.items():
-    marker = " ◀" if name == "ppo_agent" else ""
+    marker = " <" if name == "ppo_agent" else ""
     frr = f"{s.fault_recovery_rate:.1%}" if hasattr(s, "fault_recovery_rate") else "n/a"
     eng = f"{s.energy_usage:.3f}"       if hasattr(s, "energy_usage")         else "n/a"
     print(f"  {name:<12}  {s.mean_survival:>10.1f}  "
           f"{s.failure_rate:>8.1%}  {s.avg_total_reward:>11.1f}  "
           f"{frr:>10}  {eng:>8}{marker}")
-print(f"{'─'*72}")
+print(f"{'-'*72}")
 
 ppo_s    = results["ppo_agent"].mean_survival
 best_bl  = max(results[k].mean_survival for k in ("no_action", "random", "heuristic"))
 delta    = ppo_s - best_bl
-verdict  = "✅ PPO outperforms best baseline" if delta > 0 else "⚠️  PPO does not outperform best baseline"
+verdict  = "[Y] PPO outperforms best baseline" if delta > 0 else "[!] PPO does not outperform best baseline"
 print(f"\n  PPO vs best baseline: {delta:+.1f} steps  |  {verdict}")
 print(f"\n  Results saved to: runs/{args.experiment_name}/")
 print(f"{'='*60}\n")

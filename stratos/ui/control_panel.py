@@ -35,7 +35,7 @@ st.set_page_config(
 st.markdown("""
 <style>
   /* ---- Typography ---- */
-  html, body, [class*="st-"], .stMarkdown, .stCode,
+  html, body, .stMarkdown, .stCode,
   input, select, textarea, button {
       font-family: 'IBM Plex Mono', 'Courier New', monospace !important;
   }
