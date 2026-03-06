@@ -182,6 +182,7 @@ with st.sidebar:
         [
             "Experiment Launcher",
             "Policy Comparison",
+            "Fault Analysis",
             "Training Visualization",
             "Action Distribution",
             "Experiment History",
@@ -472,6 +473,244 @@ elif page == "Policy Comparison":
             )
         else:
             st.warning(f"File not found: {full}")
+
+
+# ============================================================
+# PAGE: Fault Analysis
+# ============================================================
+
+elif page == "Fault Analysis":
+    import pandas as pd
+    import plotly.express as px
+    import plotly.graph_objects as go
+    
+    st.markdown("# Fault Analysis")
+    st.markdown("Visual analysis of subsystem fault behavior and recovery performance during STRATOS experiments.")
+    st.markdown("---")
+    
+    # 1. Selection Controls
+    col1, col2, col3 = st.columns(3)
+    
+    runs_dir = os.path.join(ROOT, "runs")
+    if not os.path.exists(runs_dir):
+        st.warning("No runs directory found.")
+    else:
+        # Get experiments
+        experiments = [d for d in os.listdir(runs_dir) if os.path.isdir(os.path.join(runs_dir, d)) and d != "models"]
+        if not experiments:
+            st.warning("No experiments found.")
+        else:
+            sel_exp = col1.selectbox("Experiment", sorted(experiments), key="fa_exp")
+            
+            exp_dir = os.path.join(runs_dir, sel_exp)
+            timestamps = [d for d in os.listdir(exp_dir) if os.path.isdir(os.path.join(exp_dir, d))]
+            
+            if not timestamps:
+                st.warning("No runs found for this experiment.")
+            else:
+                sel_ts = col2.selectbox("Timestamp", sorted(timestamps, reverse=True), key="fa_ts")
+                
+                ts_dir = os.path.join(exp_dir, sel_ts)
+                policies = [d for d in os.listdir(ts_dir) if os.path.isdir(os.path.join(ts_dir, d))]
+                
+                if not policies:
+                    st.warning("No policies found for this run.")
+                else:
+                    sel_pol = col3.selectbox("Policy", sorted(policies), key="fa_pol")
+                    
+                    dataset_path = os.path.join(ts_dir, sel_pol, "dataset.csv")
+                    
+                    if not os.path.exists(dataset_path):
+                        st.warning(f"Dataset not found: {dataset_path}")
+                    else:
+                        @st.cache_data(show_spinner=False)
+                        def load_fault_dataset(path):
+                            return pd.read_csv(path)
+                            
+                        with st.spinner("Loading dataset..."):
+                            df = load_fault_dataset(dataset_path)
+                            
+                        st.markdown("### Filters")
+                        f_col1, f_col2 = st.columns(2)
+                        
+                        episodes = sorted(df["episode_id"].unique())
+                        sel_eps = f_col1.multiselect("Episodes (Default: All)", episodes, default=[])
+                        
+                        FAULT_FLAGS = [
+                            "obs_seu_flag", "obs_latchup_flag", "obs_thermal_fault_flag", 
+                            "obs_memory_fault_flag", "obs_power_fault_flag"
+                        ]
+                        FAULT_NAMES = [f.replace("obs_", "").replace("_flag", "").upper() for f in FAULT_FLAGS]
+                        
+                        sel_faults = f_col2.multiselect("Fault Types (Default: All)", FAULT_NAMES, default=[])
+                        
+                        # Apply filters
+                        filtered_df = df.copy()
+                        if sel_eps:
+                            filtered_df = filtered_df[filtered_df["episode_id"].isin(sel_eps)]
+                            
+                        # Ensure dataset is sorted sequentially
+                        filtered_df = filtered_df.sort_values(["episode_id", "step"]).reset_index(drop=True)
+                        
+                        if len(filtered_df) == 0:
+                            st.warning("No data matches the selected filters.")
+                        else:
+                            st.markdown("---")
+                            
+                            # Analytics Row 1
+                            r1c1, r1c2 = st.columns(2)
+                            
+                            # Chart 1: Fault Type Frequency
+                            if "fault_type" in filtered_df.columns:
+                                fault_counts = filtered_df["fault_type"].value_counts().reset_index()
+                                fault_counts.columns = ["Fault Type", "Count"]
+                                # Filter if specific faults requested
+                                if sel_faults:
+                                    fault_counts = fault_counts[fault_counts["Fault Type"].isin(sel_faults)]
+                                    
+                                fig_freq = px.bar(
+                                    fault_counts, x="Fault Type", y="Count", 
+                                    title="Fault Type Frequency",
+                                    color_discrete_sequence=["#4A90E2"]
+                                )
+                                fig_freq.update_layout(plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font_color="#EAEAEA")
+                                r1c1.plotly_chart(fig_freq, use_container_width=True)
+                            
+                            # Chart 2: Fault Recovery Rate
+                            recovery_rates = []
+                            for i, flag in enumerate(FAULT_FLAGS):
+                                fname = FAULT_NAMES[i]
+                                if sel_faults and fname not in sel_faults:
+                                    continue
+                                    
+                                if flag in filtered_df.columns:
+                                    # Active faults at t
+                                    active_t = filtered_df[flag] > 0.5
+                                    # Shifted by -1 to get state at t+1 (grouped by episode)
+                                    active_t1 = filtered_df.groupby("episode_id")[flag].shift(-1) > 0.5
+                                    
+                                    # Recovery occurs if active at t, and NOT active at t+1
+                                    recovered = active_t & ~active_t1
+                                    
+                                    total_faults = active_t.sum()
+                                    if total_faults > 0:
+                                        rate = recovered.sum() / total_faults
+                                        recovery_rates.append({"Fault Type": fname, "Recovery Rate": rate})
+                                        
+                            if recovery_rates:
+                                rec_df = pd.DataFrame(recovery_rates)
+                                fig_rec = px.bar(
+                                    rec_df, x="Fault Type", y="Recovery Rate", 
+                                    title="Fault Recovery Rate (t -> t+1)",
+                                    color_discrete_sequence=["#50C878"]
+                                )
+                                fig_rec.update_layout(plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font_color="#EAEAEA", yaxis_tickformat=".0%")
+                                r1c2.plotly_chart(fig_rec, use_container_width=True)
+                            else:
+                                r1c2.info("No fault recovery events detected for selected filters.")
+                                
+                            st.markdown("---")
+                            
+                            # Analytics Row 2
+                            r2c1, r2c2 = st.columns(2)
+                            
+                            # Chart 3: Fault Cascade Heatmap (3-step window)
+                            cascade_matrix = pd.DataFrame(0, index=FAULT_NAMES, columns=FAULT_NAMES)
+                            
+                            # Build cascading relationships
+                            for ep_id, ep_df in filtered_df.groupby("episode_id"):
+                                # Ensure sequential
+                                ep_df = ep_df.sort_values("step")
+                                
+                                for i, src_flag in enumerate(FAULT_FLAGS):
+                                    src_name = FAULT_NAMES[i]
+                                    if sel_faults and src_name not in sel_faults: continue
+                                    
+                                    if src_flag not in ep_df.columns: continue
+                                    
+                                    # Find indices where fault triggers (0 -> 1)
+                                    is_active = ep_df[src_flag] > 0.5
+                                    triggers = is_active & ~is_active.shift(1, fill_value=False)
+                                    
+                                    trigger_indices = ep_df.index[triggers].tolist()
+                                    
+                                    for idx in trigger_indices:
+                                        # Window: next 3 steps
+                                        window_end = min(idx + 3, ep_df.index.max())
+                                        if idx >= window_end: continue
+                                        
+                                        window_df = ep_df.loc[idx+1:window_end]
+                                        
+                                        for j, tgt_flag in enumerate(FAULT_FLAGS):
+                                            tgt_name = FAULT_NAMES[j]
+                                            if src_name == tgt_name: continue # Skip self
+                                            if tgt_flag not in window_df.columns: continue
+                                            
+                                            # If target triggers in window
+                                            tgt_is_active = window_df[tgt_flag] > 0.5
+                                            tgt_triggers = tgt_is_active & ~tgt_is_active.shift(1, fill_value=False)
+                                            if tgt_triggers.any():
+                                                cascade_matrix.loc[src_name, tgt_name] += 1
+                                                
+                            fig_casc = px.imshow(
+                                cascade_matrix, 
+                                labels=dict(x="Resulting Fault", y="Trigger Fault", color="Count"),
+                                x=cascade_matrix.columns, y=cascade_matrix.index,
+                                title="Fault Cascade Heatmap (3-step window)",
+                                color_continuous_scale="Viridis"
+                            )
+                            fig_casc.update_layout(plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font_color="#EAEAEA")
+                            r2c1.plotly_chart(fig_casc, use_container_width=True)
+                            
+                            # Chart 4: Fault Timeline
+                            # Select first episode if none selected to avoid massive overplotting
+                            target_ep = sel_eps[0] if sel_eps else episodes[0]
+                            ep_df = filtered_df[filtered_df["episode_id"] == target_ep].copy()
+                            
+                            timeline_data = []
+                            for i, flag in enumerate(FAULT_FLAGS):
+                                fname = FAULT_NAMES[i]
+                                if sel_faults and fname not in sel_faults: continue
+                                if flag in ep_df.columns:
+                                    # Offset Y slightly for each fault to stack lines cleanly
+                                    offset_y = ep_df[flag] * 0.8 + (i * 1.0)
+                                    
+                                    # create dataframe for plotting
+                                    temp = pd.DataFrame({
+                                        "step": ep_df["step"],
+                                        "value": offset_y,
+                                        "Fault Type": fname
+                                    })
+                                    # Only plot points where fault is active or exactly 1 step before/after for line continuity
+                                    active = ep_df[flag] > 0.5
+                                    mask = active | active.shift(1, fill_value=False) | active.shift(-1, fill_value=False)
+                                    temp.loc[~mask, "value"] = None # Break line
+                                    
+                                    timeline_data.append(temp)
+                                    
+                            if timeline_data:
+                                tl_df = pd.concat(timeline_data)
+                                
+                                fig_tl = go.Figure()
+                                
+                                for fname in tl_df["Fault Type"].unique():
+                                    f_data = tl_df[tl_df["Fault Type"] == fname]
+                                    fig_tl.add_trace(go.Scatter(
+                                        x=f_data["step"], y=f_data["value"],
+                                        mode="lines", name=fname,
+                                        connectgaps=False # Ensure lines break when fault clears
+                                    ))
+                                
+                                fig_tl.update_layout(
+                                    title=f"Fault Timeline Viewer (Episode {target_ep})",
+                                    xaxis_title="Step",
+                                    yaxis_title="Fault Track",
+                                    yaxis=dict(showticklabels=False), # Hide numeric Y axis as it's stacked
+                                    plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font_color="#EAEAEA"
+                                )
+                                r2c2.plotly_chart(fig_tl, use_container_width=True)
+                            else:
+                                r2c2.info(f"No active faults in Episode {target_ep}.")
 
 
 # ============================================================
