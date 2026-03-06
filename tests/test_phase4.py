@@ -126,7 +126,7 @@ class TestObsActionSpace:
         from gymnasium import spaces
         env = _make_no_fault_env()
         assert isinstance(env.action_space, spaces.Discrete)
-        assert env.action_space.n == 4
+        assert env.action_space.n == 7
 
     def test_obs_values_in_range(self):
         env = _make_env("high")

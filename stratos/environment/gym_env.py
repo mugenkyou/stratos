@@ -20,7 +20,9 @@ Observation space (Box, float32, shape=(13,)) — in order:
   [11] power_fault_flag     — 1 if battery below critical
   [12] recent_fault_count   — faults in last 10 steps / 10
 
-Action space: Discrete(4) → ActionType.{DO_NOTHING, REDUCE_LOAD, RESET_CPU, COOLING_MODE}
+Action space: Discrete(7) → ActionType.{NO_ACTION, SUBSYSTEM_RESET, MEMORY_SCRUB,
+                                           LOAD_SHEDDING, POWER_CYCLE,
+                                           THERMAL_THROTTLING, ISOLATE_SUBSYSTEM}
 
 Reward:
   +SURVIVAL_BONUS per step alive
@@ -50,10 +52,13 @@ SURVIVAL_BONUS: float = 1.0
 FAILURE_PENALTY: float = -50.0
 
 ACTION_COSTS: Dict[int, float] = {
-    ActionType.DO_NOTHING:  0.0,
-    ActionType.REDUCE_LOAD: 0.5,
-    ActionType.RESET_CPU:   1.5,
-    ActionType.COOLING_MODE: 1.0,
+    ActionType.NO_ACTION:          0.0,
+    ActionType.SUBSYSTEM_RESET:    1.5,
+    ActionType.MEMORY_SCRUB:       0.8,
+    ActionType.LOAD_SHEDDING:      0.5,
+    ActionType.POWER_CYCLE:        2.0,
+    ActionType.THERMAL_THROTTLING: 1.0,
+    ActionType.ISOLATE_SUBSYSTEM:  1.2,
 }
 
 
@@ -106,7 +111,8 @@ class StratosGymEnv(gym.Env):
         self.observation_space = spaces.Box(
             low=0.0, high=1.0, shape=(OBS_DIM,), dtype=np.float32
         )
-        self.action_space = spaces.Discrete(len(ActionType))
+        self.action_space = spaces.Discrete(7)   # NO_ACTION … ISOLATE_SUBSYSTEM
+
 
         # Track last obs for trajectory logger support
         self._last_obs: np.ndarray = np.zeros(OBS_DIM, dtype=np.float32)

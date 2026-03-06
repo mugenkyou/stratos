@@ -101,7 +101,7 @@ class TestBaselinePolicies:
         obs = _simple_obs()
         for _ in range(50):
             action = random_policy(obs)
-            assert 0 <= action <= 3
+            assert 0 <= action <= 6   # 7 actions: NO_ACTION … ISOLATE_SUBSYSTEM
 
     def test_make_random_policy_is_reproducible(self):
         p1 = make_random_policy(seed=7)
@@ -229,8 +229,8 @@ class TestMetricsComputation:
         env = _medium_env(max_steps=30)
         df = _collect_small(env, no_action_policy, n=3)
         summary = compute_metrics(df, "no_action", "test_no_action")
-        assert summary.action_distribution["DO_NOTHING"] == pytest.approx(1.0, abs=1e-6)
-        for name in ("REDUCE_LOAD", "RESET_CPU", "COOLING_MODE"):
+        assert summary.action_distribution["NO_ACTION"] == pytest.approx(1.0, abs=1e-6)
+        for name in ("LOAD_SHEDDING", "SUBSYSTEM_RESET", "THERMAL_THROTTLING"):
             assert summary.action_distribution[name] == pytest.approx(0.0, abs=1e-6)
 
 

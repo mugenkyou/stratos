@@ -113,7 +113,7 @@ class TestActionMechanics:
         """ActionType integer values must resolve to the correct action."""
         state = SubsystemState()
         new_a, _ = ActionProcessor.apply(ActionType.COOLING_MODE, state, step=1)
-        new_b, _ = ActionProcessor.apply(3, state, step=1)  # 3 = COOLING_MODE
+        new_b, _ = ActionProcessor.apply(5, state, step=1)  # 5 = THERMAL_THROTTLING
         assert new_a.temperature == pytest.approx(new_b.temperature)
 
     def test_none_action_is_do_nothing(self):
@@ -121,7 +121,7 @@ class TestActionMechanics:
         env = _clean_env()
         env.reset()
         obs_a, _, info_a = env.step(action=None)
-        assert info_a["action"] == "DO_NOTHING"
+        assert info_a["action"] == "NO_ACTION"   # canonical name (DO_NOTHING alias)
 
     def test_all_states_remain_bounded(self):
         """No action must push any variable outside [0, 1]."""
@@ -198,7 +198,7 @@ class TestActionLogging:
         env.reset()
         env.step(ActionType.COOLING_MODE)
         record = env.history[1]
-        assert record["action"] == "COOLING_MODE"
+        assert record["action"] == "THERMAL_THROTTLING"  # COOLING_MODE alias
 
     def test_action_delta_fields_present(self):
         env = _clean_env()
@@ -224,7 +224,7 @@ class TestActionLogging:
         env = _clean_env()
         env.reset()
         _, _, info = env.step(ActionType.REDUCE_LOAD)
-        assert info["action"] == "REDUCE_LOAD"
+        assert info["action"] == "LOAD_SHEDDING"   # REDUCE_LOAD alias
 
     def test_step0_action_is_none(self):
         """The initial reset record (step 0) has no action."""
@@ -352,7 +352,7 @@ class TestBackwardCompatibility:
 
     def test_action_space_size(self):
         env = StratosEnv()
-        assert env.action_space_size == 4   # DO_NOTHING, REDUCE_LOAD, RESET_CPU, COOLING_MODE
+        assert env.action_space_size == 7   # 7 actions: NO_ACTION … ISOLATE_SUBSYSTEM
 
 
 # ---------------------------------------------------------------------------

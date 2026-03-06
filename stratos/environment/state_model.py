@@ -56,23 +56,57 @@ OBS_DIM: int = len(OBS_KEYS)  # 13
 # ---------------------------------------------------------------------------
 
 # Thermal model
-ALPHA_HEAT_GEN:    float = 0.15   # heat generation coefficient (cpu_load → temperature rise)
-BETA_COOLING:      float = 0.10   # cooling efficiency
-COOLING_HEADROOM:  float = 0.25   # minimum cooling fraction always available (heat sink)
+ALPHA_HEAT_GEN:    float = 0.15
+BETA_COOLING:      float = 0.10
+COOLING_HEADROOM:  float = 0.25
 
 # Power model
-GAMMA_LATCHUP:    float = 0.35   # latch-up current surge multiplier
-DELTA_RECOVERY:   float = 0.10   # natural current decay rate per step
+GAMMA_LATCHUP:    float = 0.35
+DELTA_RECOVERY:   float = 0.10
 
 # Memory model
-ETA_MEMORY_DAMAGE: float = 0.08  # SEU damage per event
-MU_MEMORY_REPAIR:  float = 0.20  # repair gain per RESET_CPU (memory scrub)
+ETA_MEMORY_DAMAGE: float = 0.08
+MU_MEMORY_REPAIR:  float = 0.20
 
 # Battery model
-SOLAR_CHARGE:     float = 0.015  # solar panel charge gain per step
+SOLAR_CHARGE:     float = 0.015
 
 # CPU load dynamics
-WORKLOAD_NOISE_STD: float = 0.02  # workload fluctuation noise std
+WORKLOAD_NOISE_STD: float = 0.02
+
+# Power cycle nominal reset values
+VOLTAGE_NOMINAL_RESET:   float = 0.85
+CURRENT_DRAW_NOMINAL_RESET: float = 0.40
+POWER_CYCLE_BATTERY_COST:   float = 0.10  # battery_soc cost per power cycle
+
+
+# ---------------------------------------------------------------------------
+# PhysicsConfig dataclass — injectable wrapper around the constants above
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PhysicsConfig:
+    """
+    Centralized, tunable physics coefficients.
+
+    Default values mirror the module-level constants.  Pass a custom
+    PhysicsConfig to StateTransition.step() for unit tests or experiments
+    that need non-default physics.
+    """
+    alpha_heat_gen:    float = ALPHA_HEAT_GEN
+    beta_cooling:      float = BETA_COOLING
+    cooling_headroom:  float = COOLING_HEADROOM
+    gamma_latchup:     float = GAMMA_LATCHUP
+    delta_recovery:    float = DELTA_RECOVERY
+    eta_memory_damage: float = ETA_MEMORY_DAMAGE
+    mu_memory_repair:  float = MU_MEMORY_REPAIR
+    solar_charge:      float = SOLAR_CHARGE
+    workload_noise_std: float = WORKLOAD_NOISE_STD
+
+    def __post_init__(self):
+        """Validate all coefficients are positive."""
+        for name, val in self.__dict__.items():
+            assert val >= 0.0, f"PhysicsConfig.{name} must be >= 0, got {val}"
 
 
 # ---------------------------------------------------------------------------
@@ -361,38 +395,46 @@ class StateTransition:
         new_comms = state.communication_health - cls.COMM_DEGRADATION_COEFFICIENT * cpu_deficit
 
         # ------------------------------------------------------------------
-        # Phase 2: derive physics action contract from action_effect
+        # Phase 3: derive physics action contract from ActionEffect fields
         # ------------------------------------------------------------------
-        # action_effect contract:
-        #   load_shedding  (float 0–1): fraction of power/load shed this step
-        #   recovery_effect (float 0–1): additional current recovery rate
-        #   memory_scrub   (bool): True triggers memory integrity repair
-        load_shedding    = 0.0
-        recovery_effect  = 0.0
-        memory_scrub     = False
+        # Read named scalar contracts set by ActionProcessor.
+        # Defaults to zero-effect when action_effect is None.
+        # This replaces the old action_type switch — no enum dependency here.
+        load_shedding    = getattr(action_effect, "load_shedding",   0.0)  if action_effect else 0.0
+        recovery_effect  = getattr(action_effect, "recovery_effect", 0.0)  if action_effect else 0.0
+        memory_scrub     = getattr(action_effect, "memory_scrub",    False) if action_effect else False
+        thermal_throttle = getattr(action_effect, "thermal_throttle",0.0)  if action_effect else 0.0
+        power_cycle      = getattr(action_effect, "power_cycle",     False) if action_effect else False
 
-        if action_effect is not None:
-            from .actions import ActionType
-            atype = getattr(action_effect, "action_type", None)
-            if atype == ActionType.REDUCE_LOAD:
-                load_shedding   = 0.25
-                recovery_effect = 0.15
-            elif atype == ActionType.RESET_CPU:
-                memory_scrub    = True
-                load_shedding   = 0.10   # RESET_CPU briefly sheds load too
-            elif atype == ActionType.COOLING_MODE:
-                load_shedding   = 0.05   # minor load reduction during cooling
+        # MEMORY_SCRUB encodes cpu_load cost as negative load_shedding
+        # (load_shedding < 0 → cpu_load increases);
+        # update_cpu_load clamps the result so this is safe.
 
         new_cpu_temp    = update_cpu_temperature(state, rng)
-        new_current     = update_current_draw(state, load_shedding=load_shedding)
+        new_current     = update_current_draw(state, load_shedding=max(0.0, load_shedding))
         new_battery_soc = update_battery_soc(state)
-        new_memory      = update_memory_integrity(state, memory_scrub=memory_scrub)
+        new_memory      = update_memory_integrity(state, memory_scrub=bool(memory_scrub))
         new_cpu_load    = update_cpu_load(state, load_shedding=load_shedding, rng=rng)
 
-        # Voltage — first-order lag toward nominal (scaled by battery)
-        noise_v = float(rng.normal(0.0, 0.01)) if rng is not None else 0.0
-        voltage_target = cls.VOLTAGE_NOMINAL * (0.3 + 0.7 * new_battery)
-        new_voltage = state.voltage + cls.VOLTAGE_LAG * (voltage_target - state.voltage) + noise_v
+        # Apply thermal throttle: direct cpu_temperature reduction
+        if thermal_throttle > 0.0:
+            new_cpu_temp = clamp(new_cpu_temp - thermal_throttle)
+
+        # Apply power cycle: snap voltage + current to nominal, cost battery_soc
+        if power_cycle:
+            new_voltage    = VOLTAGE_NOMINAL_RESET
+            new_current    = CURRENT_DRAW_NOMINAL_RESET
+            new_battery_soc = clamp(new_battery_soc - POWER_CYCLE_BATTERY_COST)
+
+        # Apply recovery_effect: damps latchup-driven current surges
+        if recovery_effect > 0.0 and state.latchup_flag:
+            new_current = clamp(new_current * (1.0 - recovery_effect))
+
+        # Voltage — first-order lag toward nominal (unless power_cycle just reset it)
+        if not power_cycle:
+            noise_v = float(rng.normal(0.0, 0.01)) if rng is not None else 0.0
+            voltage_target = cls.VOLTAGE_NOMINAL * (0.3 + 0.7 * new_battery)
+            new_voltage = state.voltage + cls.VOLTAGE_LAG * (voltage_target - state.voltage) + noise_v
 
         # Power temperature — driven by current draw and ambient temperature
         new_pwr_temp = (

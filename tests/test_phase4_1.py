@@ -202,7 +202,7 @@ class TestMetadataContents:
             meta = self._get_metadata(tmpdir, n_episodes=2, seed=0)
             act_space = meta["action_space"]
             assert act_space["type"] == "Discrete"
-            assert act_space["n"] == 4
+            assert act_space["n"] == 7
             assert len(act_space["action_names"]) == 4
 
     def test_radiation_profile_present(self):
