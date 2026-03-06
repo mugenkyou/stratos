@@ -262,19 +262,35 @@ def _policy_map(seed: int):
 if page == "Experiment Launcher":
     st.markdown("# Experiment Launcher")
 
-    st.markdown("## Training Configuration")
-    with st.form("launch_form"):
-        c1, c2, c3, c4, c5 = st.columns([2, 1, 1, 1, 1])
-        l_cfg  = c1.selectbox("Config file", CONFIGS, key="lf_cfg")
-        l_prof = c2.selectbox("Radiation profile", PROFILES, index=1, key="lf_prof")
-        l_rv   = c3.selectbox("Reward version", REWARD_VERS, key="lf_rv")
-        l_ts   = c4.number_input("Timesteps", 1_000, 5_000_000, 100_000, 10_000, key="lf_ts")
-        l_seed = c5.number_input("Seed", 0, 99999, 42, key="lf_seed")
-        l_save = st.text_input("Save path (blank = auto-named)", key="lf_save",
-                               placeholder="runs/models/ppo_medium_v2_seed42")
-        do_train = st.form_submit_button("Run Training", use_container_width=True)
+    if "is_training" not in st.session_state:
+        st.session_state.is_training = False
 
-    if do_train:
+    st.markdown("## Training Configuration")
+    
+    # We must use standard columns instead of a form to dynamically swap buttons
+    c1, c2, c3, c4, c5 = st.columns([2, 1, 1, 1, 1])
+    l_cfg  = c1.selectbox("Config file", CONFIGS, key="lf_cfg", disabled=st.session_state.is_training)
+    l_prof = c2.selectbox("Radiation profile", PROFILES, index=1, key="lf_prof", disabled=st.session_state.is_training)
+    l_rv   = c3.selectbox("Reward version", REWARD_VERS, key="lf_rv", disabled=st.session_state.is_training)
+    l_ts   = c4.number_input("Timesteps", 1_000, 5_000_000, 100_000, 10_000, key="lf_ts", disabled=st.session_state.is_training)
+    l_seed = c5.number_input("Seed", 0, 99999, 42, key="lf_seed", disabled=st.session_state.is_training)
+    l_save = st.text_input("Save path (blank = auto-named)", key="lf_save",
+                           value="runs/models/", disabled=st.session_state.is_training)
+    
+    # Button rendering
+    bc1, bc2 = st.columns([1, 4])
+    button_placeholder = bc1.empty()
+    
+    if not st.session_state.is_training:
+        if button_placeholder.button("▶ Run Training", use_container_width=True):
+            st.session_state.is_training = True
+            st.rerun()
+    else:
+        if button_placeholder.button("🛑 Stop Training", use_container_width=True):
+            st.session_state.is_training = False
+            st.rerun()
+
+    if st.session_state.is_training:
         use_cfg = l_cfg != "(CLI mode)"
         cmd = ([sys.executable, "training/train_ppo.py",
                 f"configs/{l_cfg}", "--timesteps", str(int(l_ts)),
@@ -286,8 +302,10 @@ if page == "Experiment Launcher":
         if l_save.strip():
             cmd += ["--save-path", l_save.strip()]
         
-        stop_btn = st.button("🛑 Stop Training")
         st.markdown("### Training Logs")
+        status_box = st.empty()
+        status_box.info("Training in progress...")
+        
         log_expander = st.expander("Live Output", expanded=True)
         log_box = log_expander.empty()
         
@@ -305,13 +323,23 @@ if page == "Experiment Launcher":
                 
             proc.wait()
             if proc.returncode == 0:
-                st.success("Training complete.")
+                status_box.success("✅ Training Complete")
             else:
-                st.error("Training failed.")
+                status_box.error("❌ Training Failed")
+                
+            # Erase Stop button and allow user to restart immediately
+            st.session_state.is_training = False
+            button_placeholder.empty()
+            if button_placeholder.button("▶ Run New Training", use_container_width=True):
+                st.session_state.is_training = True
+                st.rerun()
+                
         finally:
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait()
+                status_box.warning("⚠️ Training Stopped by User")
+                st.session_state.is_training = False
 
     st.markdown("---")
     st.markdown("## Model Evaluation")
