@@ -1,4 +1,4 @@
-﻿"""
+"""
 STRATOS — Phase 5.1 / 5.3: PPO Training Script
 training/train_ppo.py
 
@@ -74,12 +74,15 @@ parser = argparse.ArgumentParser(
     formatter_class=argparse.ArgumentDefaultsHelpFormatter,
 )
 parser.add_argument("--profile",    default=yaml_config.get("radiation_profile", "medium"),
-                    choices=["low", "medium", "high"])
+                    choices=["low", "medium", "high", "storm"])
 parser.add_argument("--timesteps",  type=int, default=yaml_config.get("timesteps", 100_000))
 parser.add_argument("--seed",       type=int, default=yaml_config.get("seed", 42))
 parser.add_argument("--max-steps",  type=int, default=1000)
 parser.add_argument("--save-path",  default=None,
                     help="Output path (no .zip). Defaults to auto-named path.")
+parser.add_argument("--reward-version", default=yaml_config.get("reward_version", "v2"),
+                    choices=["v1", "v2"],
+                    help="Reward function version: v2=multi-objective (default), v1=baseline")
 
 # PPO hyperparameters (overridable via CLI)
 parser.add_argument("--lr",         type=float, default=ppo_cfg.get("learning_rate", 3e-4))
@@ -95,7 +98,7 @@ if args.save_path is None:
     if yaml_experiment_name:
         args.save_path = f"runs/models/{yaml_experiment_name}_seed{args.seed}"
     else:
-        args.save_path = f"runs/models/ppo_{args.profile}_seed{args.seed}"
+        args.save_path = f"runs/models/ppo_{args.profile}_{args.reward_version}_seed{args.seed}"
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +141,11 @@ profile = RadiationProfile(
     latchup_heat_range=p.latchup_heat_range,
     telemetry_noise_max=p.telemetry_noise_max, seed=args.seed,
 )
-env = StratosGymEnv(fault_injector=FaultInjector(profile), max_steps=args.max_steps)
+env = StratosGymEnv(
+    fault_injector=FaultInjector(profile),
+    max_steps=args.max_steps,
+    reward_version=args.reward_version,
+)
 
 # ---------------------------------------------------------------------------
 # PPO model
@@ -170,6 +177,7 @@ print(f"{'='*60}")
 if config_label:
     print(config_label)
 print(f"  Profile    : {args.profile}")
+print(f"  Reward ver : {args.reward_version}")
 print(f"  Timesteps  : {args.timesteps:,}")
 print(f"  Seed       : {args.seed}")
 print(f"  LR / Gamma : {args.lr} / {args.gamma}")

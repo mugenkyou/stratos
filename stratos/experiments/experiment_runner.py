@@ -79,6 +79,8 @@ class EvaluationSummary:
     avg_total_reward:    float
     avg_step_reward:     float
     action_distribution: Dict[str, float]
+    fault_recovery_rate: float          # fraction of fault steps followed by a clean step
+    energy_usage:        float          # mean obs_current_draw across all steps
     stratos_version:     str
     timestamp:           str
     extra:               Dict[str, Any] = field(default_factory=dict)
@@ -150,6 +152,28 @@ def compute_metrics(
     for at in ActionType:
         action_dist.setdefault(at.name, 0.0)
 
+    # --- fault_recovery_rate ---
+    # A "recovery" is: a step with any fault flag active, immediately followed by
+    # a step with all flags clear (within the same episode).
+    fault_flag_cols = [c for c in df.columns
+                       if c in {"obs_seu_flag", "obs_latchup_flag",
+                                "obs_thermal_fault_flag", "obs_memory_fault_flag",
+                                "obs_power_fault_flag"}]
+    if fault_flag_cols:
+        df_sorted = df.sort_values(["episode_id", "step"])
+        any_fault = (df_sorted[fault_flag_cols].sum(axis=1) > 0).values
+        # Shift: next step's any_fault within episode
+        ep_ids = df_sorted["episode_id"].values
+        fault_steps = any_fault[:-1]
+        next_clean  = (~any_fault[1:]) & (ep_ids[:-1] == ep_ids[1:])
+        fault_recovery_rate = float(next_clean[fault_steps].mean()) if fault_steps.sum() > 0 else 0.0
+    else:
+        fault_recovery_rate = 0.0
+
+    # --- energy_usage ---
+    energy_col = "obs_current_draw" if "obs_current_draw" in df.columns else None
+    energy_usage = float(df[energy_col].mean()) if energy_col else 0.0
+
     return EvaluationSummary(
         experiment_name=experiment_name,
         policy_name=policy_name,
@@ -162,6 +186,8 @@ def compute_metrics(
         avg_total_reward=float(ep_rewards.mean()),
         avg_step_reward=float(df["reward"].mean()),
         action_distribution=action_dist,
+        fault_recovery_rate=fault_recovery_rate,
+        energy_usage=energy_usage,
         stratos_version=STRATOS_VERSION,
         timestamp=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         extra=extra or {},

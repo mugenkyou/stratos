@@ -48,7 +48,7 @@ parser = argparse.ArgumentParser(
 parser.add_argument("--model-path",        required=True,
                     help="Path to saved PPO model (with or without .zip)")
 parser.add_argument("--radiation-profile", default="medium",
-                    choices=["low", "medium", "high"],
+                    choices=["low", "medium", "high", "storm"],
                     help="Radiation intensity profile for the evaluation environment")
 parser.add_argument("--episodes",          type=int, default=50,
                     help="Episodes per policy")
@@ -58,6 +58,9 @@ parser.add_argument("--experiment-name",   default="rl_vs_baselines",
                     help="Subfolder name under runs/")
 parser.add_argument("--max-steps",         type=int, default=1000,
                     help="Max steps per episode")
+parser.add_argument("--reward-version",    default="v2",
+                    choices=["v1", "v2"],
+                    help="Reward version used for evaluation (v2 default)")
 args = parser.parse_args()
 
 # Normalise model path (strip .zip if supplied)
@@ -78,7 +81,11 @@ profile = RadiationProfile(
     latchup_heat_range=p.latchup_heat_range,
     telemetry_noise_max=p.telemetry_noise_max, seed=args.seed,
 )
-env = StratosGymEnv(fault_injector=FaultInjector(profile), max_steps=args.max_steps)
+env = StratosGymEnv(
+    fault_injector=FaultInjector(profile),
+    max_steps=args.max_steps,
+    reward_version=args.reward_version,
+)
 
 # ---------------------------------------------------------------------------
 # PPO policy wrapper  →  callable(obs: np.ndarray) -> int
@@ -113,6 +120,7 @@ print(f"  STRATOS RL Benchmarking — Phase 5.2")
 print(f"{'='*60}")
 print(f"  Model      : {model_file}")
 print(f"  Profile    : {args.radiation_profile}")
+print(f"  Reward ver : {args.reward_version}")
 print(f"  Episodes   : {args.episodes} per policy × {len(policies)} policies")
 print(f"  Experiment : runs/{args.experiment_name}/")
 print(f"{'='*60}\n")
@@ -129,14 +137,18 @@ results = runner.run_comparison(
 # Print results table
 # ---------------------------------------------------------------------------
 
-print(f"\n{'─'*64}")
-print(f"  {'Policy':<12}  {'Mean Surv':>10}  {'Failure':>8}  {'Avg Reward':>11}")
-print(f"  {'':─<12}  {'':─>10}  {'':─>8}  {'':─>11}")
+print(f"\n{'─'*72}")
+print(f"  {'Policy':<12}  {'Mean Surv':>10}  {'Failure':>8}  "
+      f"{'Avg Reward':>11}  {'FaultRecov':>10}  {'Energy':>8}")
+print(f"  {'':─<12}  {'':─>10}  {'':─>8}  {'':─>11}  {'':─>10}  {'':─>8}")
 for name, s in results.items():
     marker = " ◀" if name == "ppo_agent" else ""
+    frr = f"{s.fault_recovery_rate:.1%}" if hasattr(s, "fault_recovery_rate") else "n/a"
+    eng = f"{s.energy_usage:.3f}"       if hasattr(s, "energy_usage")         else "n/a"
     print(f"  {name:<12}  {s.mean_survival:>10.1f}  "
-          f"{s.failure_rate:>8.1%}  {s.avg_total_reward:>11.1f}{marker}")
-print(f"{'─'*64}")
+          f"{s.failure_rate:>8.1%}  {s.avg_total_reward:>11.1f}  "
+          f"{frr:>10}  {eng:>8}{marker}")
+print(f"{'─'*72}")
 
 ppo_s    = results["ppo_agent"].mean_survival
 best_bl  = max(results[k].mean_survival for k in ("no_action", "random", "heuristic"))
