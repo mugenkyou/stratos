@@ -94,6 +94,12 @@ class StratosEnv:
         # Phase 5: circular fault buffer for recent_fault_count
         self._fault_buffer: collections.deque = collections.deque(maxlen=10)
 
+        # Episode metrics — reset each episode
+        self._faults_triggered: int   = 0
+        self._actions_taken:    int   = 0
+        self._max_temperature:  float = 0.0
+        self._min_battery_soc:  float = 1.0
+
         self.reset()
 
     # ------------------------------------------------------------------
@@ -128,6 +134,12 @@ class StratosEnv:
         self._done = False
         self._history = []
         self._fault_buffer.clear()
+
+        # Reset episode metrics
+        self._faults_triggered = 0
+        self._actions_taken    = 0
+        self._max_temperature  = self._initial_state.temperature
+        self._min_battery_soc  = self._initial_state.battery_soc
 
         # Re-seed physics RNG
         self._rng = np.random.default_rng(self._seed)
@@ -237,6 +249,14 @@ class StratosEnv:
 
         self._done = done
 
+        # --- 5b. Episode metrics update ---
+        if fault_event is not None:
+            self._faults_triggered += 1
+        if resolved_action != ActionType.NO_ACTION:
+            self._actions_taken += 1
+        self._max_temperature = max(self._max_temperature, self._state.temperature)
+        self._min_battery_soc = min(self._min_battery_soc, self._state.battery_soc)
+
         # --- 6. Observation [Phase 2 + 5] ---
         obs = self._get_observation(self._state, fault_event=fault_event)
 
@@ -250,6 +270,15 @@ class StratosEnv:
             "fault_type":      fault_event.fault_type.name if fault_event else None,
             "fault_subsystem": fault_event.subsystem if fault_event else None,
             "action":          resolved_action.name,
+            # Reward components (for RL debugging)
+            "reward_survival":        1.0 if not done or not failed else 0.0,
+            "reward_failure_penalty": -50.0 if failed else 0.0,
+            # Episode metrics
+            "episode_faults_triggered": self._faults_triggered,
+            "episode_actions_taken":    self._actions_taken,
+            "episode_max_temperature":  round(self._max_temperature, 4),
+            "episode_min_battery_soc":  round(self._min_battery_soc, 4),
+            "episode_steps_survived":   self._step_count,
         }
         return obs, done, info
 

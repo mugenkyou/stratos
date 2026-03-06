@@ -144,6 +144,18 @@ INTENSITY_PROFILES: Dict[str, RadiationProfile] = {
         telemetry_noise_max=0.10,
         seed=None,
     ),
+    "storm": RadiationProfile(
+        # Solar particle event / worst-case SAA pass.
+        # SEU/latchup rates ~2x high-radiation; telemetry severely corrupted.
+        p_seu=0.25,
+        p_latchup=0.12,
+        p_telemetry=0.35,
+        seu_mag_range=(0.10, 0.30),
+        latchup_drain_range=(0.12, 0.25),
+        latchup_heat_range=(0.15, 0.35),
+        telemetry_noise_max=0.25,
+        seed=None,
+    ),
 }
 
 

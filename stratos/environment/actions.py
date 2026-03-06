@@ -33,9 +33,25 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import Tuple
+from typing import Dict, Tuple
 
 from .state_model import SubsystemState, _clamp
+
+
+__all__ = [
+    "ActionType",
+    "ActionEffect",
+    "ActionProcessor",
+    "ACTION_COSTS",
+]
+
+
+# ---------------------------------------------------------------------------
+# Action cost table — canonical source of truth
+# ---------------------------------------------------------------------------
+
+ACTION_COSTS: Dict[int, float] = {}   # populated after ActionType is defined
+# (see bottom of module — populated once ActionType enum exists)
 
 
 # ---------------------------------------------------------------------------
@@ -190,21 +206,24 @@ class _Coefficients:
     PC_COMMS_PENALTY:  float = -0.050   # brief link drop during cycle
 
     # THERMAL_THROTTLING (legacy: was COOLING_MODE)
+    # Temperature reduction is now INDIRECT: load shedding reduces cpu_load,
+    # which in turn reduces heat generation in the thermal equation.
+    # No direct thermal_throttle applied — physics handles it.
     TT_BATTERY_COST:   float = -0.010
-    TT_TEMP_REDUCTION: float = -0.120
+    TT_TEMP_REDUCTION: float = -0.120   # applied to legacy temperature field
     TT_CPU_DELTA:      float =  0.000
     TT_COMMS_DELTA:    float =  0.000
     # Phase 3 physics
-    TT_LOAD_SHEDDING:      float = 0.30
-    TT_THERMAL_THROTTLE:   float = 0.10
+    TT_LOAD_SHEDDING:    float = 0.30
+    TT_THERMAL_THROTTLE: float = 0.0    # 0 — indirect cooling via cpu_load only
 
     # ISOLATE_SUBSYSTEM
     IS_BATTERY_COST:   float = -0.008
     IS_TEMP_DELTA:     float =  0.000
     IS_CPU_DELTA:      float =  0.000
-    IS_COMMS_DELTA:    float =  0.000
+    IS_COMMS_PENALTY:  float = -0.100   # bus isolation disrupts comms link
     # Phase 3 physics
-    IS_LOAD_SHEDDING:  float =  0.25
+    IS_LOAD_SHEDDING:  float =  0.30   # multiplicative: 0.30 → cpu_load *= 0.70
     IS_RECOVERY:       float =  0.40
 
 
@@ -391,9 +410,11 @@ class ActionProcessor:
     @classmethod
     def _thermal_throttling(cls, state: SubsystemState, step: int) -> Tuple[SubsystemState, ActionEffect]:
         """
-        Aggressive thermal throttling: load shed + direct cpu_temperature reduction.
+        Thermal throttling: sheds 30 % of compute load.
+        Temperature reduction is INDIRECT — lower cpu_load reduces heat generation
+        in the thermal equation next step (no direct temperature delta applied).
+        This is physically more realistic than instant temperature cuts.
         Best when cpu_temperature is near-critical.
-        Higher battery cost than plain load shedding.
         """
         c = _Coefficients
         new_state = SubsystemState(
@@ -407,7 +428,7 @@ class ActionProcessor:
             delta_battery=c.TT_BATTERY_COST, delta_temperature=c.TT_TEMP_REDUCTION,
             delta_cpu=c.TT_CPU_DELTA,          delta_comms=c.TT_COMMS_DELTA,
             load_shedding=c.TT_LOAD_SHEDDING,
-            thermal_throttle=c.TT_THERMAL_THROTTLE,
+            thermal_throttle=c.TT_THERMAL_THROTTLE,   # 0.0 — indirect only
         )
         return new_state, effect
 
@@ -419,21 +440,22 @@ class ActionProcessor:
     def _isolate_subsystem(cls, state: SubsystemState, step: int) -> Tuple[SubsystemState, ActionEffect]:
         """
         Quarantine a faulty subsystem from the bus.
-        Large recovery_effect counters latch-up current surges.
-        Cuts 25 % of cpu_load as isolation overhead.
-        Small battery cost from isolation relay switching.
+        - cpu_load *= (1 - 0.30) = 0.70 via multiplicative load shedding.
+        - communication_health -= IS_COMMS_PENALTY (bus isolation → comms disruption).
+        - Large recovery_effect counters latch-up current surges.
+        - Small battery cost from isolation relay switching.
         """
         c = _Coefficients
         new_state = SubsystemState(
             battery_level=        _clamp(state.battery_level        + c.IS_BATTERY_COST),
             temperature=          _clamp(state.temperature          + c.IS_TEMP_DELTA),
             cpu_health=           _clamp(state.cpu_health           + c.IS_CPU_DELTA),
-            communication_health= _clamp(state.communication_health + c.IS_COMMS_DELTA),
+            communication_health= _clamp(state.communication_health + c.IS_COMMS_PENALTY),
         )
         effect = ActionEffect(
             action_type=ActionType.ISOLATE_SUBSYSTEM, step=step,
             delta_battery=c.IS_BATTERY_COST, delta_temperature=c.IS_TEMP_DELTA,
-            delta_cpu=c.IS_CPU_DELTA,          delta_comms=c.IS_COMMS_DELTA,
+            delta_cpu=c.IS_CPU_DELTA,          delta_comms=c.IS_COMMS_PENALTY,
             load_shedding=c.IS_LOAD_SHEDDING,
             recovery_effect=c.IS_RECOVERY,
         )
@@ -448,3 +470,32 @@ class ActionProcessor:
         """Number of discrete actions (matches gym Discrete(7))."""
         # Count only canonical values (not aliases) — IntEnum dedups them
         return len(set(ActionType))
+
+
+# ---------------------------------------------------------------------------
+# ACTION_COSTS — populated here so ActionType enum is fully resolved
+# ---------------------------------------------------------------------------
+
+ACTION_COSTS = {
+    int(ActionType.NO_ACTION):          0.0,
+    int(ActionType.SUBSYSTEM_RESET):    0.5,
+    int(ActionType.MEMORY_SCRUB):       0.4,
+    int(ActionType.LOAD_SHEDDING):      0.3,
+    int(ActionType.POWER_CYCLE):        0.8,
+    int(ActionType.THERMAL_THROTTLING): 0.2,
+    int(ActionType.ISOLATE_SUBSYSTEM):  1.0,
+}
+"""
+Canonical action cost table — single source of truth.
+
+Costs are subtracted from the survival bonus (+1.0) each step.
+Higher-cost actions must deliver proportionally more benefit to be worth using.
+
+    NO_ACTION          0.0  — free; passive baseline
+    SUBSYSTEM_RESET    0.5  — moderate; boot cost
+    MEMORY_SCRUB       0.4  — light; ECC scan overhead
+    LOAD_SHEDDING      0.3  — very light; just compute reduction
+    POWER_CYCLE        0.8  — expensive; inrush + reboot overhead
+    THERMAL_THROTTLING 0.2  — cheapest active action
+    ISOLATE_SUBSYSTEM  1.0  — most expensive; bus reconfiguration cost
+"""

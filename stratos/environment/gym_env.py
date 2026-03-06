@@ -41,7 +41,8 @@ from gymnasium import spaces
 from .stratos_env import StratosEnv, OBS_KEYS, OBS_DIM
 from .state_model import SubsystemState, StateBounds
 from .fault_injection import FaultInjector, RadiationProfile
-from .actions import ActionType
+from .actions import ActionType, ACTION_COSTS
+from ..rewards.reward_v1 import compute_reward as _reward_v1
 
 
 # ---------------------------------------------------------------------------
@@ -51,15 +52,9 @@ from .actions import ActionType
 SURVIVAL_BONUS: float = 1.0
 FAILURE_PENALTY: float = -50.0
 
-ACTION_COSTS: Dict[int, float] = {
-    ActionType.NO_ACTION:          0.0,
-    ActionType.SUBSYSTEM_RESET:    1.5,
-    ActionType.MEMORY_SCRUB:       0.8,
-    ActionType.LOAD_SHEDDING:      0.5,
-    ActionType.POWER_CYCLE:        2.0,
-    ActionType.THERMAL_THROTTLING: 1.0,
-    ActionType.ISOLATE_SUBSYSTEM:  1.2,
-}
+# ACTION_COSTS is imported from actions.py (canonical source of truth)
+# Re-exported here for backward compat with any external code that imported
+# it from gym_env previously.
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +152,7 @@ class StratosGymEnv(gym.Env):
         Parameters
         ----------
         action : int
-            Index into ActionType (0-3).
+            Index into ActionType (0-6).
 
         Returns
         -------
@@ -176,14 +171,15 @@ class StratosGymEnv(gym.Env):
         terminated = done and not reason.startswith("MAX_STEPS")
         truncated  = done and reason.startswith("MAX_STEPS")
 
-        # Compute reward
-        reward = self._compute_reward(action, terminated)
+        # Compute reward via canonical reward module (reward_v1)
+        reward, reward_components = _reward_v1(action, terminated)
 
         info = {
             **core_info,
-            "terminated": terminated,
-            "truncated":  truncated,
-            "reward":     reward,
+            "terminated":         terminated,
+            "truncated":          truncated,
+            "reward":             reward,
+            **reward_components,   # reward_survival, reward_action_cost, reward_failure_penalty
         }
 
         return obs, reward, terminated, truncated, info
@@ -219,14 +215,11 @@ class StratosGymEnv(gym.Env):
 
     def _compute_reward(self, action: int, terminated: bool) -> float:
         """
-        Reward = survival bonus - action cost - failure penalty.
-
-        Costly actions (RESET_CPU: -1.5/step, COOLING_MODE: -1.0/step)
-        must extend the episode by more steps than they cost to be worth using.
+        Delegates to reward_v1.compute_reward — canonical reward module.
+        Returns the total scalar reward.
         """
-        cost = ACTION_COSTS.get(ActionType(action), 0.0)
-        penalty = FAILURE_PENALTY if terminated else 0.0
-        return float(SURVIVAL_BONUS - cost + penalty)
+        total, _ = _reward_v1(action, terminated)
+        return total
 
     def _compute_radiation_intensity(self) -> float:
         """

@@ -306,17 +306,27 @@ def update_cpu_load(
     """
     CPU Load Dynamics
     -----------------
-    L(t+1) = clamp( L(t) - load_shedding + mean_reversion + ε )
+    L(t+1) = clamp( L(t) * (1 - load_shedding) + mean_reversion + ε )
 
-    load_shedding (0–1): fraction shed by REDUCE_LOAD action.
-    Mean-reversion pulls L toward nominal (0.30) each step.
+    load_shedding semantics:
+      * Positive (0–1): MULTIPLICATIVE reduction. 0.30 → 30 % of current load removed.
+        Example: L=0.70, shed=0.30  →  0.70 * 0.70 = 0.49  before mean-reversion.
+      * Negative (MEMORY_SCRUB): treated as a load INCREASE by the same multiplier.
+        Example: L=0.40, shed=-0.05 →  0.40 * 1.05 = 0.42  before mean-reversion.
+
+    Mean-reversion pulls L toward nominal (0.30) each step at rate 0.05.
     ε ~ N(0, WORKLOAD_NOISE_STD) when rng is not None, else 0.
     """
     noise = float(rng.normal(0.0, WORKLOAD_NOISE_STD)) if rng is not None else 0.0
     CPU_LOAD_NOMINAL = 0.30
     CPU_LOAD_REVERT  = 0.05
-    reversion = CPU_LOAD_REVERT * (CPU_LOAD_NOMINAL - state.cpu_load)
-    return clamp(state.cpu_load - load_shedding + reversion + noise)
+
+    # Multiplicative load shedding (handles both positive and negative shedding)
+    shed_factor = clamp(1.0 - load_shedding, lo=0.0, hi=2.0)   # cap at 2x for safety
+    shed_load   = state.cpu_load * shed_factor
+
+    reversion = CPU_LOAD_REVERT * (CPU_LOAD_NOMINAL - shed_load)
+    return clamp(shed_load + reversion + noise)
 
 
 # ---------------------------------------------------------------------------
@@ -397,36 +407,40 @@ class StateTransition:
         # ------------------------------------------------------------------
         # Phase 3: derive physics action contract from ActionEffect fields
         # ------------------------------------------------------------------
-        # Read named scalar contracts set by ActionProcessor.
-        # Defaults to zero-effect when action_effect is None.
-        # This replaces the old action_type switch — no enum dependency here.
         load_shedding    = getattr(action_effect, "load_shedding",   0.0)  if action_effect else 0.0
         recovery_effect  = getattr(action_effect, "recovery_effect", 0.0)  if action_effect else 0.0
         memory_scrub     = getattr(action_effect, "memory_scrub",    False) if action_effect else False
         thermal_throttle = getattr(action_effect, "thermal_throttle",0.0)  if action_effect else 0.0
         power_cycle      = getattr(action_effect, "power_cycle",     False) if action_effect else False
 
-        # MEMORY_SCRUB encodes cpu_load cost as negative load_shedding
-        # (load_shedding < 0 → cpu_load increases);
-        # update_cpu_load clamps the result so this is safe.
+        # Compute new_cpu_load FIRST so THERMAL_THROTTLING immediately feeds
+        # into the thermal equation (indirect cooling via reduced heat gen).
+        new_cpu_load    = update_cpu_load(state, load_shedding=load_shedding, rng=rng)
 
-        new_cpu_temp    = update_cpu_temperature(state, rng)
+        # Thermal model: use effective cpu_load (post-shedding) for heat gen,
+        # so THERMAL_THROTTLING reduces temperature in the SAME step it fires.
+        effective_cpu_temp_state = SubsystemState(
+            **{**state.as_dict(), "cpu_load": new_cpu_load}
+        )
+        new_cpu_temp    = update_cpu_temperature(effective_cpu_temp_state, rng)
+
         new_current     = update_current_draw(state, load_shedding=max(0.0, load_shedding))
         new_battery_soc = update_battery_soc(state)
         new_memory      = update_memory_integrity(state, memory_scrub=bool(memory_scrub))
-        new_cpu_load    = update_cpu_load(state, load_shedding=load_shedding, rng=rng)
 
-        # Apply thermal throttle: direct cpu_temperature reduction
+        # thermal_throttle: direct temperature suppression on top of indirect effect
+        # (kept as a small direct nudge for THERMAL_THROTTLING when set)
         if thermal_throttle > 0.0:
             new_cpu_temp = clamp(new_cpu_temp - thermal_throttle)
 
-        # Apply power cycle: snap voltage + current to nominal, cost battery_soc
+        # Power cycle: voltage reset + current SPIKE + battery cost
         if power_cycle:
-            new_voltage    = VOLTAGE_NOMINAL_RESET
-            new_current    = CURRENT_DRAW_NOMINAL_RESET
+            new_voltage     = VOLTAGE_NOMINAL_RESET
+            # Inrush current spike on power-on (realistic behavior)
+            new_current     = clamp(state.current_draw + 0.20)
             new_battery_soc = clamp(new_battery_soc - POWER_CYCLE_BATTERY_COST)
 
-        # Apply recovery_effect: damps latchup-driven current surges
+        # Recovery effect: damps latchup-driven current surges
         if recovery_effect > 0.0 and state.latchup_flag:
             new_current = clamp(new_current * (1.0 - recovery_effect))
 

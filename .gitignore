@@ -43,6 +43,7 @@ venv/
 env/
 
 # Testing / coverage
+tests/
 .pytest_cache/
 .coverage
 htmlcov/
