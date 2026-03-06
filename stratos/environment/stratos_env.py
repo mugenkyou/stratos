@@ -29,29 +29,14 @@ from .state_model import (
     StateTransition,
     check_failure,
     _clamp,
+    OBS_KEYS,
+    OBS_DIM,
 )
 from .fault_injection import FaultInjector, FaultEvent, FaultType
 from .actions import ActionType, ActionProcessor, ActionEffect
 
-
-# Ordered tuple of the 13 observation channel names — single source of truth
-OBS_KEYS: Tuple[str, ...] = (
-    "voltage",
-    "current_draw",
-    "battery_soc",
-    "cpu_temperature",
-    "power_temperature",
-    "memory_integrity",
-    "cpu_load",
-    "seu_flag",
-    "latchup_flag",
-    "thermal_fault_flag",
-    "memory_fault_flag",
-    "power_fault_flag",
-    "recent_fault_count",
-)
-
-OBS_DIM: int = len(OBS_KEYS)  # 13
+# Re-export for any code that imported OBS_KEYS from stratos_env directly
+__all__ = ["StratosEnv", "OBS_KEYS", "OBS_DIM"]
 
 
 class StratosEnv:
@@ -210,11 +195,15 @@ class StratosEnv:
             resolved_action, working_state, self._step_count
         )
 
-        # --- 3. Causal + physics transition [Phase 1 + 5] ---
+        # --- 3. Causal + physics transition [Phase 1 + 2 + 5] ---
         # Only apply Gaussian noise when env was constructed with an explicit seed.
         # rng=None → StateTransition uses noise()=0 → fully deterministic (Phase 1 compat).
         physics_rng = self._rng if self._seed is not None else None
-        self._state = StateTransition.step(working_state, rng=physics_rng)
+        self._state = StateTransition.step(
+            working_state,
+            rng=physics_rng,
+            action_effect=action_effect,   # Phase 2: power + memory models use this
+        )
 
         # --- 4. Flag computation [Phase 5] ---
         # a) Radiation fault flags from this step's fault event
