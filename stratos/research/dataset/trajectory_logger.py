@@ -71,11 +71,13 @@ class TrajectoryLogger:
 
     # 13 observation channels in OBS_KEYS order, prefixed with obs_
     _OBS_COLUMNS = [f"obs_{k}" for k in OBS_KEYS]
+    _NEXT_OBS_COLUMNS = [f"next_obs_{k}" for k in OBS_KEYS]
 
     COLUMNS = [
         "episode_id", "step",
         # Observation (13 telemetry channels — may be noisy)
         *_OBS_COLUMNS,
+        *_NEXT_OBS_COLUMNS,
         # True internal state (Phase 1 core)
         "true_battery", "true_temperature", "true_cpu", "true_comms",
         # Fault metadata
@@ -95,6 +97,7 @@ class TrajectoryLogger:
         self,
         step: int,
         obs: np.ndarray,
+        next_obs: np.ndarray,
         true_state: SubsystemState,
         fault_event: Optional[FaultEvent],
         action: int,
@@ -109,6 +112,8 @@ class TrajectoryLogger:
         ----------
         obs : np.ndarray, shape (13,)
             Observation vector from StratosGymEnv (may include telemetry noise).
+        next_obs : np.ndarray, shape (13,)
+            Next observation vector after taking action.
         true_state : SubsystemState
             Unperturbed true satellite state at this step.
         fault_event : FaultEvent | None
@@ -121,11 +126,13 @@ class TrajectoryLogger:
         """
         # Build obs columns {obs_voltage: ..., obs_current_draw: ..., ...}
         obs_row = {f"obs_{k}": float(obs[i]) for i, k in enumerate(OBS_KEYS)}
+        next_obs_row = {f"next_obs_{k}": float(next_obs[i]) for i, k in enumerate(OBS_KEYS)}
 
         self._rows.append({
             "episode_id":     self._episode_id,
             "step":           step,
             **obs_row,
+            **next_obs_row,
             "true_battery":   true_state.battery_level,
             "true_temperature": true_state.temperature,
             "true_cpu":       true_state.cpu_health,
@@ -233,6 +240,15 @@ class DatasetBuilder:
         """
         all_frames: List[pd.DataFrame] = []
 
+        # Resolve paths beforehand if save_path is provided
+        resolved_path = None
+        meta_path = None
+        if save_path is not None:
+            resolved_path, meta_path = self._resolve_paths(save_path, fmt)
+            # Remove existing dataset array if appending incrementally
+            if os.path.exists(resolved_path):
+                os.remove(resolved_path)
+
         for ep_id in range(n_episodes):
             ep_seed = (seed + ep_id) if seed is not None else None
             obs, _ = self._env.reset(seed=ep_seed)
@@ -244,38 +260,26 @@ class DatasetBuilder:
 
             terminated = truncated = False
             step = 0
-
+            
             while not (terminated or truncated):
+                current_obs = obs
+                
                 if policy is not None:
-                    action = int(policy(obs))
+                    action = int(policy(current_obs))
                 else:
                     action = int(self._env.action_space.sample())
 
                 obs, reward, terminated, truncated, info = self._env.step(action)
+                next_obs = obs
                 step += 1
 
-                # Retrieve fault event from core env history
-                core_history = self._env.core.history
-                last_record = core_history[-1] if core_history else {}
-                fault_type_name = last_record.get("fault_type")
-                fault_event = None
-                if fault_type_name and self._env.core.fault_log:
-                    matching = [
-                        e for e in self._env.core.fault_log
-                        if e["fault_type"] == fault_type_name and e["step"] == step
-                    ]
-                    if matching:
-                        from stratos.environment.fault_injection import FaultEvent as FE, FaultType as FT
-                        fault_event = FE(
-                            fault_type=FT(fault_type_name),
-                            step=step,
-                            subsystem=matching[0]["subsystem"],
-                            magnitude=matching[0]["magnitude"],
-                        )
+                # Retrieve fault event from info dictionary directly
+                fault_event = info.get("fault_event")
 
                 logger.log_step(
                     step=step,
-                    obs=obs,
+                    obs=current_obs,
+                    next_obs=next_obs,
                     true_state=self._env.core.state,
                     fault_event=fault_event,
                     action=action,
@@ -284,16 +288,36 @@ class DatasetBuilder:
                     truncated=truncated,
                 )
 
-            all_frames.append(logger.to_dataframe())
+            ep_df = logger.to_dataframe()
+            all_frames.append(ep_df)
+            
+            # ------------------------------------------------------------------
+            # Incremental save
+            # ------------------------------------------------------------------
+            if resolved_path is not None:
+                os.makedirs(os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".", exist_ok=True)
+                _, ext = os.path.splitext(resolved_path)
+                import pyarrow  # For checking, if parquet is used
+                
+                if ext.lower() == ".csv":
+                    hdr = not os.path.exists(resolved_path)
+                    ep_df.to_csv(resolved_path, mode='a', header=hdr, index=False)
+                else:
+                    # Parquet doesn't append easily, overwrite with all frames up to now
+                    try:
+                        pd.concat(all_frames[:ep_id+1], ignore_index=True).to_parquet(resolved_path, index=False)
+                    except ImportError:
+                        # Fallback to csv if pyarrow is missing
+                        csv_fallback = os.path.splitext(resolved_path)[0] + ".csv"
+                        hdr = not os.path.exists(csv_fallback)
+                        ep_df.to_csv(csv_fallback, mode='a', header=hdr, index=False)
 
         df = pd.concat(all_frames, ignore_index=True)
 
         # ------------------------------------------------------------------
-        # Auto-persist if save_path provided
+        # Post-collection metadata save
         # ------------------------------------------------------------------
-        if save_path is not None:
-            resolved_path, meta_path = self._resolve_paths(save_path, fmt)
-            self._write_dataset(df, resolved_path)
+        if save_path is not None and meta_path is not None:
 
             meta = ExperimentMetadata.capture(
                 env=self._env,

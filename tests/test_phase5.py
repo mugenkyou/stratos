@@ -332,18 +332,19 @@ class TestLoggerColumns:
     def test_columns_count(self):
         # episode_id, step = 2
         # 13 obs_* channels
+        # 13 next_obs_* channels
         # true_battery, true_temperature, true_cpu, true_comms = 4
         # fault_type = 1
         # action, action_name, reward, terminated, truncated = 5
-        # Total = 2 + 13 + 4 + 1 + 5 = 25
-        assert len(TrajectoryLogger.COLUMNS) == 25
+        # Total = 2 + 13 + 13 + 4 + 1 + 5 = 38
+        assert len(TrajectoryLogger.COLUMNS) == 38
 
     def test_log_step_produces_correct_columns(self):
         logger = TrajectoryLogger(episode_id=0)
         obs = np.zeros(13, dtype=np.float32)
         state = SubsystemState()
         logger.log_step(
-            step=1, obs=obs, true_state=state,
+            step=1, obs=obs, next_obs=obs, true_state=state,
             fault_event=None, action=0,
             reward=1.0, terminated=False, truncated=False,
         )
@@ -356,7 +357,7 @@ class TestLoggerColumns:
         obs = np.arange(13, dtype=np.float32) / 13.0
         state = SubsystemState()
         logger.log_step(
-            step=1, obs=obs, true_state=state,
+            step=1, obs=obs, next_obs=obs, true_state=state,
             fault_event=None, action=0,
             reward=1.0, terminated=False, truncated=False,
         )

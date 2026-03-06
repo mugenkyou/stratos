@@ -301,10 +301,12 @@ class TestTrajectoryLogger:
 
         for step in range(1, n_steps + 1):
             action = 0
+            current_obs = obs
             obs, reward, terminated, truncated, _ = env.step(action)
             logger.log_step(
                 step=step,
-                obs=obs,
+                obs=current_obs,
+                next_obs=obs,
                 true_state=env.core.state,
                 fault_event=None,
                 action=action,

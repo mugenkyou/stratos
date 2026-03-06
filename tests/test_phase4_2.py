@@ -265,7 +265,10 @@ class TestExperimentRunnerRun:
     def test_dataset_csv_created(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self._run_experiment(tmpdir, name="exp_csv", fmt="csv")
-            assert os.path.exists(os.path.join(tmpdir, "exp_csv", "dataset.csv"))
+            exp_dir = os.path.join(tmpdir, "exp_csv")
+            timestamps = os.listdir(exp_dir)
+            assert len(timestamps) > 0
+            assert os.path.exists(os.path.join(exp_dir, timestamps[0], "no_action", "dataset.csv"))
 
     def test_dataset_parquet_created(self):
         try:
@@ -274,17 +277,26 @@ class TestExperimentRunnerRun:
             pytest.skip("pyarrow not installed")
         with tempfile.TemporaryDirectory() as tmpdir:
             self._run_experiment(tmpdir, name="exp_pq", fmt="parquet")
-            assert os.path.exists(os.path.join(tmpdir, "exp_pq", "dataset.parquet"))
+            exp_dir = os.path.join(tmpdir, "exp_pq")
+            timestamps = os.listdir(exp_dir)
+            assert len(timestamps) > 0
+            assert os.path.exists(os.path.join(exp_dir, timestamps[0], "no_action", "dataset.parquet"))
 
     def test_metadata_json_created(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self._run_experiment(tmpdir, name="exp_meta")
-            assert os.path.exists(os.path.join(tmpdir, "exp_meta", "metadata.json"))
+            exp_dir = os.path.join(tmpdir, "exp_meta")
+            timestamps = os.listdir(exp_dir)
+            assert len(timestamps) > 0
+            assert os.path.exists(os.path.join(exp_dir, timestamps[0], "no_action", "metadata.json"))
 
     def test_summary_json_created(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self._run_experiment(tmpdir, name="exp_summ")
-            assert os.path.exists(os.path.join(tmpdir, "exp_summ", "summary.json"))
+            exp_dir = os.path.join(tmpdir, "exp_summ")
+            timestamps = os.listdir(exp_dir)
+            assert len(timestamps) > 0
+            assert os.path.exists(os.path.join(exp_dir, timestamps[0], "no_action", "summary.json"))
 
     def test_summary_n_episodes_matches(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -384,7 +396,9 @@ class TestRunComparison:
                 policies={"no_action": no_action_policy, "heuristic": heuristic_policy},
                 n_episodes=4, seed=0,
             )
-            assert os.path.exists(os.path.join(tmpdir, "cmp", "comparison.json"))
+            timestamps = os.listdir(os.path.join(tmpdir, "cmp"))
+            assert len(timestamps) > 0
+            assert os.path.exists(os.path.join(tmpdir, "cmp", timestamps[0], "comparison.json"))
 
     def test_comparison_subfolders_created(self):
         env = _medium_env(max_steps=30)
@@ -395,8 +409,10 @@ class TestRunComparison:
                 policies={"no_action": no_action_policy, "heuristic": heuristic_policy},
                 n_episodes=4, seed=0,
             )
-            assert os.path.isdir(os.path.join(tmpdir, "cmp2", "no_action"))
-            assert os.path.isdir(os.path.join(tmpdir, "cmp2", "heuristic"))
+            timestamps = os.listdir(os.path.join(tmpdir, "cmp2"))
+            assert len(timestamps) > 0
+            assert os.path.isdir(os.path.join(tmpdir, "cmp2", timestamps[0], "no_action"))
+            assert os.path.isdir(os.path.join(tmpdir, "cmp2", timestamps[0], "heuristic"))
 
     def test_comparison_json_has_both_entries(self):
         env = _medium_env(max_steps=30)
@@ -407,7 +423,9 @@ class TestRunComparison:
                 policies={"no_action": no_action_policy, "random": make_random_policy(0)},
                 n_episodes=4, seed=0,
             )
-            cmp_path = os.path.join(tmpdir, "cmpj", "comparison.json")
+            timestamps = os.listdir(os.path.join(tmpdir, "cmpj"))
+            assert len(timestamps) > 0
+            cmp_path = os.path.join(tmpdir, "cmpj", timestamps[0], "comparison.json")
             with open(cmp_path) as f:
                 data = json.load(f)
             assert "no_action" in data

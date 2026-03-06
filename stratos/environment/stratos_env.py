@@ -273,6 +273,7 @@ class StratosEnv:
             "step":            self._step_count,
             "failure_reason":  reason,
             "done":            done,
+            "fault_event":     fault_event,
             "fault_type":      fault_event.fault_type.name if fault_event else None,
             "fault_subsystem": fault_event.subsystem if fault_event else None,
             "action":          resolved_action.name,

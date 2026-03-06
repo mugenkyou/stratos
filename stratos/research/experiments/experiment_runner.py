@@ -243,6 +243,7 @@ class ExperimentRunner:
         n_episodes: int = 50,
         seed: Optional[int] = None,
         extra: Optional[Dict[str, Any]] = None,
+        timestamp: Optional[str] = None,
     ) -> EvaluationSummary:
         """
         Execute a full experiment: collect, compute metrics, save everything.
@@ -259,12 +260,17 @@ class ExperimentRunner:
         seed : int | None
         extra : dict | None
             Additional key-value pairs embedded in metadata and summary.
+        timestamp : str | None
+            Execution timestamp to avoid overwrites. If None, it is generated.
 
         Returns
         -------
         EvaluationSummary
         """
-        experiment_dir = os.path.join(self._base_dir, experiment_name)
+        if timestamp is None:
+            timestamp = datetime.now().strftime('%Y_%m_%d_%H_%M_%S')
+
+        experiment_dir = os.path.join(self._base_dir, experiment_name, timestamp, policy_name)
         os.makedirs(experiment_dir, exist_ok=True)
 
         dataset_path = os.path.join(experiment_dir, f"dataset.{self._fmt}")
@@ -326,20 +332,21 @@ class ExperimentRunner:
         dict of {policy_name: EvaluationSummary}
         """
         results: Dict[str, EvaluationSummary] = {}
+        timestamp = datetime.now().strftime('%Y_%m_%d_%H_%M_%S')
 
         for name, policy in policies.items():
-            sub_name = f"{experiment_name}/{name}"
             results[name] = self.run(
-                experiment_name=sub_name,
+                experiment_name=experiment_name,
                 policy=policy,
                 policy_name=name,
                 n_episodes=n_episodes,
                 seed=seed,
                 extra=extra,
+                timestamp=timestamp,
             )
 
         # Write a combined comparison JSON at the top-level experiment dir
-        comparison_path = os.path.join(self._base_dir, experiment_name, "comparison.json")
+        comparison_path = os.path.join(self._base_dir, experiment_name, timestamp, "comparison.json")
         comparison = {name: asdict(summary) for name, summary in results.items()}
         os.makedirs(os.path.dirname(comparison_path), exist_ok=True)
         with open(comparison_path, "w", encoding="utf-8") as f:

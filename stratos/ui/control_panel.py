@@ -264,6 +264,10 @@ if page == "Experiment Launcher":
 
     if "is_training" not in st.session_state:
         st.session_state.is_training = False
+    if "training_logs" not in st.session_state:
+        st.session_state.training_logs = []
+    if "training_status" not in st.session_state:
+        st.session_state.training_status = None
 
     st.markdown("## Training Configuration")
     
@@ -284,6 +288,8 @@ if page == "Experiment Launcher":
     if not st.session_state.is_training:
         if button_placeholder.button("▶ Run Training", use_container_width=True):
             st.session_state.is_training = True
+            st.session_state.training_logs = []
+            st.session_state.training_status = None
             st.rerun()
     else:
         if button_placeholder.button("🛑 Stop Training", use_container_width=True):
@@ -322,31 +328,55 @@ if page == "Experiment Launcher":
                 log_box.code(_strip_ansi("".join(logs)), language=None)
                 
             proc.wait()
+            st.session_state.training_logs = logs
             if proc.returncode == 0:
-                status_box.success("✅ Training Complete")
+                st.session_state.training_status = ("success", "✅ Training Complete")
             else:
-                status_box.error("❌ Training Failed")
+                st.session_state.training_status = ("error", "❌ Training Failed")
                 
-            # Erase Stop button and allow user to restart immediately
             st.session_state.is_training = False
-            button_placeholder.empty()
-            if button_placeholder.button("▶ Run New Training", use_container_width=True):
-                st.session_state.is_training = True
-                st.rerun()
+            st.rerun()
                 
         finally:
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait()
-                status_box.warning("⚠️ Training Stopped by User")
+                st.session_state.training_logs = logs
+                st.session_state.training_status = ("warning", "⚠️ Training Stopped by User")
                 st.session_state.is_training = False
+
+    # Display saved summary status and logs when not actively training
+    if not st.session_state.is_training and st.session_state.training_status is not None:
+        status_type, status_msg = st.session_state.training_status
+        st.markdown("### Training Summary")
+        if status_type == "success":
+            st.success(status_msg)
+        elif status_type == "error":
+            st.error(status_msg)
+        elif status_type == "warning":
+            st.warning(status_msg)
+            
+        if st.session_state.training_logs:
+            log_expander = st.expander("Last Output Logs", expanded=False)
+            log_expander.code(_strip_ansi("".join(st.session_state.training_logs)), language=None)
+
 
     st.markdown("---")
     st.markdown("## Model Evaluation")
 
+    # Re-discover models
+    model_dir = os.path.join(ROOT, "runs", "models")
+    available_models = []
+    if os.path.exists(model_dir):
+        for f in sorted(os.listdir(model_dir)):
+            if f.endswith(".zip"):
+                available_models.append(os.path.join("runs", "models", f).replace("\\", "/"))
+    if not available_models:
+        available_models = ["runs/models/ppo_medium_v2_seed42"]
+
     with st.form("eval_form"):
         ec1, ec2, ec3, ec4 = st.columns([3, 1, 1, 1])
-        e_path = ec1.text_input("Model path", value="runs/models/ppo_medium_v2_seed42", key="e_path")
+        e_path = ec1.selectbox("Select Model", available_models, key="e_path")
         e_eps  = ec2.number_input("Episodes", 1, 500, 20, key="e_eps")
         e_prof = ec3.selectbox("Profile", PROFILES, index=2, key="e_prof")
         e_rv   = ec4.selectbox("Reward version", REWARD_VERS, key="e_rv")
