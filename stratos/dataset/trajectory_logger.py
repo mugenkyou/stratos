@@ -1,9 +1,11 @@
 """
-STRATOS — Phase 4: Dataset Generation
+STRATOS — Phase 4 + 5: Dataset Generation
 trajectory_logger.py
 
 Records full episode trajectories (true state + telemetry + faults + actions +
 rewards) and exports them as pandas DataFrames, CSV, or Parquet.
+
+Phase 5: observation vector expanded from 5 to 13 channels.
 
 Usage
 -----
@@ -34,6 +36,7 @@ import pandas as pd
 from stratos.environment.state_model import SubsystemState
 from stratos.environment.fault_injection import FaultEvent
 from stratos.environment.actions import ActionType
+from stratos.environment.stratos_env import OBS_KEYS
 from .experiment_metadata import ExperimentMetadata
 
 
@@ -63,15 +66,17 @@ class TrajectoryLogger:
     episode_id : int
         Identifier embedded in every row of the output DataFrame.
     radiation_intensity : float
-        Static radiation intensity channel value for this episode (0–1).
+        Static radiation intensity channel value for this episode (0-1).
     """
+
+    # 13 observation channels in OBS_KEYS order, prefixed with obs_
+    _OBS_COLUMNS = [f"obs_{k}" for k in OBS_KEYS]
 
     COLUMNS = [
         "episode_id", "step",
-        # Observation (telemetry — may be noisy)
-        "obs_battery", "obs_temperature", "obs_cpu_health",
-        "obs_comms_health", "obs_radiation",
-        # True internal state
+        # Observation (13 telemetry channels — may be noisy)
+        *_OBS_COLUMNS,
+        # True internal state (Phase 1 core)
         "true_battery", "true_temperature", "true_cpu", "true_comms",
         # Fault metadata
         "fault_type",
@@ -102,36 +107,35 @@ class TrajectoryLogger:
 
         Parameters
         ----------
-        obs : np.ndarray, shape (5,)
+        obs : np.ndarray, shape (13,)
             Observation vector from StratosGymEnv (may include telemetry noise).
         true_state : SubsystemState
             Unperturbed true satellite state at this step.
         fault_event : FaultEvent | None
             Fault that fired this step, or None.
         action : int
-            ActionType int value (0–3).
+            ActionType int value (0-3).
         reward : float
         terminated : bool
         truncated : bool
         """
+        # Build obs columns {obs_voltage: ..., obs_current_draw: ..., ...}
+        obs_row = {f"obs_{k}": float(obs[i]) for i, k in enumerate(OBS_KEYS)}
+
         self._rows.append({
-            "episode_id":    self._episode_id,
-            "step":          step,
-            "obs_battery":   float(obs[0]),
-            "obs_temperature": float(obs[1]),
-            "obs_cpu_health":  float(obs[2]),
-            "obs_comms_health": float(obs[3]),
-            "obs_radiation":   float(obs[4]),
-            "true_battery":    true_state.battery_level,
+            "episode_id":     self._episode_id,
+            "step":           step,
+            **obs_row,
+            "true_battery":   true_state.battery_level,
             "true_temperature": true_state.temperature,
-            "true_cpu":        true_state.cpu_health,
-            "true_comms":      true_state.communication_health,
-            "fault_type":      fault_event.fault_type.name if fault_event else None,
-            "action":          int(action),
-            "action_name":     ActionType(action).name,
-            "reward":          float(reward),
-            "terminated":      bool(terminated),
-            "truncated":       bool(truncated),
+            "true_cpu":       true_state.cpu_health,
+            "true_comms":     true_state.communication_health,
+            "fault_type":     fault_event.fault_type.name if fault_event else None,
+            "action":         int(action),
+            "action_name":    ActionType(action).name,
+            "reward":         float(reward),
+            "terminated":     bool(terminated),
+            "truncated":      bool(truncated),
         })
 
     def to_dataframe(self) -> pd.DataFrame:
@@ -256,13 +260,11 @@ class DatasetBuilder:
                 fault_type_name = last_record.get("fault_type")
                 fault_event = None
                 if fault_type_name and self._env.core.fault_log:
-                    # Find the most recent matching fault event
                     matching = [
                         e for e in self._env.core.fault_log
                         if e["fault_type"] == fault_type_name and e["step"] == step
                     ]
                     if matching:
-                        # Reconstruct a minimal FaultEvent-like object for logging
                         from stratos.environment.fault_injection import FaultEvent as FE, FaultType as FT
                         fault_event = FE(
                             fault_type=FT(fault_type_name),
@@ -309,24 +311,18 @@ class DatasetBuilder:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _resolve_paths(save_path: str, fmt: str) -> tuple[str, str]:
+    def _resolve_paths(save_path: str, fmt: str) -> tuple:
         """
         Determine dataset and metadata file paths from save_path.
-
-        If save_path is a directory (or doesn't end with a known extension),
-        generate a timestamped filename inside it. If it ends with .csv or
-        .parquet, use it directly.
         """
         known_exts = (".csv", ".parquet")
         _, ext = os.path.splitext(save_path)
 
         if ext.lower() in known_exts:
-            # Explicit file path
             dataset_path = save_path
             base = os.path.splitext(save_path)[0]
             meta_path   = base + "_metadata.json"
         else:
-            # Directory — generate timestamped name
             filename = generate_dataset_filename(fmt)
             dataset_path = os.path.join(save_path, filename)
             base = os.path.splitext(dataset_path)[0]
@@ -346,6 +342,5 @@ class DatasetBuilder:
                 import pyarrow  # noqa: F401
                 df.to_parquet(path, index=False)
             except ImportError:
-                # Fallback to CSV if pyarrow not available
                 csv_fallback = os.path.splitext(path)[0] + ".csv"
                 df.to_csv(csv_fallback, index=False)

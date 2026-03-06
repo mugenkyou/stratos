@@ -1,16 +1,24 @@
 """
-STRATOS — Phase 4: RL Interface
+STRATOS — Phase 4 + 5: RL Interface
 gym_env.py
 
 Wraps StratosEnv as a Gymnasium-compatible environment for use with SB3 and
 other RL frameworks. No physics, fault logic, or action definitions are changed.
 
-Observation space (Box, float32, shape=(5,)):
-  [0] battery_level          — observed telemetry (may be noisy)
-  [1] temperature            — observed telemetry
-  [2] cpu_health             — observed telemetry
-  [3] communication_health   — observed telemetry
-  [4] radiation_intensity    — static per episode, 0.0=no faults, 1.0=max severity
+Observation space (Box, float32, shape=(13,)) — in order:
+  [0]  voltage              — regulated bus voltage
+  [1]  current_draw         — load current draw
+  [2]  battery_soc          — battery state-of-charge
+  [3]  cpu_temperature      — CPU die temperature
+  [4]  power_temperature    — power regulator temperature
+  [5]  memory_integrity     — SRAM/flash integrity
+  [6]  cpu_load             — processor utilisation
+  [7]  seu_flag             — 1 if SEU fired this step
+  [8]  latchup_flag         — 1 if LATCH_UP fired this step
+  [9]  thermal_fault_flag   — 1 if temperature > thermal limit
+  [10] memory_fault_flag    — 1 if memory_integrity below threshold
+  [11] power_fault_flag     — 1 if battery below critical
+  [12] recent_fault_count   — faults in last 10 steps / 10
 
 Action space: Discrete(4) → ActionType.{DO_NOTHING, REDUCE_LOAD, RESET_CPU, COOLING_MODE}
 
@@ -28,7 +36,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
-from .stratos_env import StratosEnv
+from .stratos_env import StratosEnv, OBS_KEYS, OBS_DIM
 from .state_model import SubsystemState, StateBounds
 from .fault_injection import FaultInjector, RadiationProfile
 from .actions import ActionType
@@ -67,6 +75,8 @@ class StratosGymEnv(gym.Env):
     bounds : StateBounds | None
     max_steps : int
         Episode truncation limit (default 1000).
+    seed : int | None
+        Physics noise RNG seed for reproducibility.
     """
 
     metadata = {"render_modes": []}
@@ -77,6 +87,7 @@ class StratosGymEnv(gym.Env):
         initial_state: Optional[SubsystemState] = None,
         bounds: Optional[StateBounds] = None,
         max_steps: int = 1000,
+        seed: Optional[int] = None,
     ) -> None:
 
         super().__init__()
@@ -86,18 +97,19 @@ class StratosGymEnv(gym.Env):
             bounds=bounds,
             max_steps=max_steps,
             fault_injector=fault_injector,
+            seed=seed,
         )
         self._injector = fault_injector
         self._radiation_intensity: float = self._compute_radiation_intensity()
 
         # --- Spaces ---
         self.observation_space = spaces.Box(
-            low=0.0, high=1.0, shape=(5,), dtype=np.float32
+            low=0.0, high=1.0, shape=(OBS_DIM,), dtype=np.float32
         )
         self.action_space = spaces.Discrete(len(ActionType))
 
         # Track last obs for trajectory logger support
-        self._last_obs: np.ndarray = np.zeros(5, dtype=np.float32)
+        self._last_obs: np.ndarray = np.zeros(OBS_DIM, dtype=np.float32)
 
     # ------------------------------------------------------------------
     # Gymnasium API
@@ -115,14 +127,12 @@ class StratosGymEnv(gym.Env):
         ----------
         seed : int | None
             Seeds numpy's global RNG for SB3 compatibility.
-            The fault injector uses its own seeded generator (set at
-            FaultInjector construction time) for physics reproducibility.
         options : dict | None
             Ignored. Present for API compliance.
 
         Returns
         -------
-        obs : np.ndarray, shape (5,)
+        obs : np.ndarray, shape (13,)
         info : dict
         """
         super().reset(seed=seed)
@@ -141,11 +151,11 @@ class StratosGymEnv(gym.Env):
         Parameters
         ----------
         action : int
-            Index into ActionType (0–3).
+            Index into ActionType (0-3).
 
         Returns
         -------
-        obs         : np.ndarray, shape (5,)
+        obs         : np.ndarray, shape (13,)
         reward      : float
         terminated  : bool — True on subsystem failure
         truncated   : bool — True on max_steps timeout
@@ -195,14 +205,11 @@ class StratosGymEnv(gym.Env):
     # ------------------------------------------------------------------
 
     def _obs_to_array(self, obs_dict: Dict[str, float]) -> np.ndarray:
-        """Convert telemetry dict + radiation channel to float32 array."""
-        return np.array([
-            obs_dict["battery_level"],
-            obs_dict["temperature"],
-            obs_dict["cpu_health"],
-            obs_dict["communication_health"],
-            self._radiation_intensity,
-        ], dtype=np.float32)
+        """Convert 13-key telemetry dict to float32 array in OBS_KEYS order."""
+        return np.array(
+            [obs_dict[k] for k in OBS_KEYS],
+            dtype=np.float32,
+        )
 
     def _compute_reward(self, action: int, terminated: bool) -> float:
         """
@@ -225,8 +232,5 @@ class StratosGymEnv(gym.Env):
         if self._injector is None:
             return 0.0
         p = self._injector.profile
-        # Mean of the three fault probabilities, normalised to [0, 1]
-        # High profile has p_seu=0.12, p_latchup=0.06, p_telemetry=0.18 → mean≈0.12
-        # Clamp against 1.0 for safety
         raw = (p.p_seu + p.p_latchup + p.p_telemetry) / 3.0
         return float(min(raw, 1.0))

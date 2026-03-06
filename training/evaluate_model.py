@@ -83,11 +83,11 @@ def run_episodes(policy_fn, label: str) -> tuple[list[int], list[float], list[bo
     """Run N episodes with policy_fn(obs)->int. Returns survivals, rewards, terminated flags."""
     survivals, rewards, terminated_flags = [], [], []
 
-    print(f"\n{'─'*58}")
+    print(f"\n{'-'*58}")
     print(f"  {label}")
-    print(f"{'─'*58}")
+    print(f"{'-'*58}")
     print(f"  {'Ep':>4}  {'Steps':>6}  {'Reward':>9}  {'Outcome'}")
-    print(f"  {'':─>4}  {'':─>6}  {'':─>9}  {'':─>10}")
+    print(f"  {'':->4}  {'':->6}  {'':->9}  {'':->10}")
 
     for ep in range(args.episodes):
         ep_env = make_env(args.seed + ep)
@@ -150,7 +150,7 @@ if args.compare_baseline:
 
     delta = np.mean(ppo_s) - np.mean(bl_s)
     print(f"\n  PPO vs no_action: {delta:+.1f} steps mean survival")
-    verdict = "✅ PPO outperforms baseline" if delta > 0 else "⚠️  PPO does not outperform baseline"
+    verdict = "[PASS] PPO outperforms baseline" if delta > 0 else "[WARN] PPO does not outperform baseline"
     print(f"  {verdict}")
 
 print(f"\n{'='*58}\n")

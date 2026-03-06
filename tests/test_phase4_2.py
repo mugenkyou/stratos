@@ -52,8 +52,33 @@ def _medium_env(seed: int = 42, max_steps: int = 100) -> StratosGymEnv:
     return StratosGymEnv(fault_injector=FaultInjector(profile), max_steps=max_steps)
 
 
-def _simple_obs(battery=0.8, temp=0.4, cpu=0.8, comms=0.9, rad=0.0) -> np.ndarray:
-    return np.array([battery, temp, cpu, comms, rad], dtype=np.float32)
+def _simple_obs(
+    battery=0.8, temp=0.4, cpu=0.8, comms=0.9, rad=0.0
+) -> np.ndarray:
+    """
+    Build a 13-element obs array (Phase 5 layout) from legacy args.
+
+    Mapping:
+        temp  -> obs[3] cpu_temperature
+        cpu   -> obs[6] cpu_load  (was cpu_health)
+    All other channels filled with nominal safe values.
+    """
+    obs = np.array([
+        0.85,   # [0]  voltage
+        0.40,   # [1]  current_draw
+        battery,# [2]  battery_soc  (proxy for battery)
+        temp,   # [3]  cpu_temperature  (proxy for temperature)
+        0.25,   # [4]  power_temperature
+        0.95,   # [5]  memory_integrity
+        cpu,    # [6]  cpu_load  (proxy for cpu_health)
+        0.0,    # [7]  seu_flag
+        0.0,    # [8]  latchup_flag
+        0.0,    # [9]  thermal_fault_flag
+        0.0,    # [10] memory_fault_flag
+        0.0,    # [11] power_fault_flag
+        0.0,    # [12] recent_fault_count
+    ], dtype=np.float32)
+    return obs
 
 
 def _collect_small(env: StratosGymEnv, policy, n: int = 5) -> pd.DataFrame:
@@ -69,7 +94,7 @@ class TestBaselinePolicies:
 
     def test_no_action_always_returns_zero(self):
         for _ in range(20):
-            obs = np.random.rand(5).astype(np.float32)
+            obs = np.random.rand(13).astype(np.float32)
             assert no_action_policy(obs) == 0
 
     def test_random_policy_returns_valid_action(self):
@@ -99,7 +124,7 @@ class TestBaselinePolicies:
         assert heuristic_policy(obs) == ActionType.COOLING_MODE
 
     def test_heuristic_reset_on_low_cpu(self):
-        obs = _simple_obs(temp=0.40, cpu=0.30)
+        obs = _simple_obs(temp=0.40, cpu=0.15)   # cpu_load < 0.20 threshold → RESET_CPU
         assert heuristic_policy(obs) == ActionType.RESET_CPU
 
     def test_heuristic_reduce_load_on_warm_temp(self):

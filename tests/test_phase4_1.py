@@ -194,7 +194,7 @@ class TestMetadataContents:
             meta = self._get_metadata(tmpdir, n_episodes=2, seed=0)
             obs_space = meta["observation_space"]
             assert obs_space["type"] == "Box"
-            assert obs_space["shape"] == [5]
+            assert obs_space["shape"] == [13]
             assert "channels" in obs_space
 
     def test_action_space_present(self):

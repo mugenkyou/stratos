@@ -64,7 +64,7 @@ class TestGymInterface:
     def test_reset_obs_shape(self):
         env = _make_no_fault_env()
         obs, _ = env.reset()
-        assert obs.shape == (5,), f"Expected obs shape (5,), got {obs.shape}"
+        assert obs.shape == (13,), f"Expected obs shape (13,), got {obs.shape}"
 
     def test_reset_obs_dtype(self):
         env = _make_no_fault_env()
@@ -81,7 +81,7 @@ class TestGymInterface:
         env = _make_no_fault_env()
         env.reset()
         obs, _, _, _, _ = env.step(0)
-        assert obs.shape == (5,)
+        assert obs.shape == (13,)
 
     def test_step_advances_episode(self):
         env = _make_no_fault_env()
@@ -115,7 +115,7 @@ class TestObsActionSpace:
 
     def test_obs_space_shape(self):
         env = _make_no_fault_env()
-        assert env.observation_space.shape == (5,)
+        assert env.observation_space.shape == (13,)
 
     def test_obs_space_bounds(self):
         env = _make_no_fault_env()
@@ -139,15 +139,16 @@ class TestObsActionSpace:
             if terminated or truncated:
                 break
 
-    def test_radiation_intensity_channel_nonzero_with_injector(self):
+    def test_radiation_intensity_property_nonzero_with_injector(self):
+        """radiation_intensity is now a property, not an obs channel."""
         env = _make_env("high")
-        obs, _ = env.reset()
-        assert obs[4] > 0.0, "Radiation channel must be nonzero when injector is active."
+        env.reset()
+        assert env.radiation_intensity > 0.0, "radiation_intensity property must be nonzero with injector."
 
     def test_radiation_intensity_zero_without_injector(self):
         env = _make_no_fault_env()
-        obs, _ = env.reset()
-        assert obs[4] == pytest.approx(0.0), "Radiation channel must be 0 without injector."
+        env.reset()
+        assert env.radiation_intensity == pytest.approx(0.0), "radiation_intensity must be 0 without injector."
 
     def test_action_mapping_int_to_actiontype(self):
         """Passing integer actions must resolve correctly."""
@@ -339,7 +340,7 @@ class TestTrajectoryLogger:
     def test_logger_obs_in_range(self):
         logger = self._collect_one_episode()
         df = logger.to_dataframe()
-        for col in ("obs_battery", "obs_temperature", "obs_cpu_health", "obs_comms_health"):
+        for col in ("obs_voltage", "obs_battery_soc", "obs_cpu_temperature", "obs_cpu_load"):
             assert (df[col] >= 0.0).all() and (df[col] <= 1.0).all()
 
     def test_csv_export(self):
@@ -391,7 +392,7 @@ class TestDatasetBuilder:
         env = _make_no_fault_env(max_steps=20)
         builder = DatasetBuilder(env)
         df = builder.collect(n_episodes=3, seed=2)
-        for col in ("episode_id", "step", "obs_battery", "action", "action_name", "reward"):
+        for col in ("episode_id", "step", "obs_battery_soc", "action", "action_name", "reward"):
             assert df[col].notna().all(), f"Null found in column: {col}"
 
     def test_rows_positive(self):
