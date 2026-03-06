@@ -9,8 +9,8 @@ Usage (CLI):
     python training/train_ppo.py --profile medium --timesteps 200000 --seed 42
 
 Usage (YAML config):
-    python training/train_ppo.py training/configs/ppo_medium.yaml
-    python training/train_ppo.py training/configs/ppo_high.yaml --timesteps 50000
+    python training/train_ppo.py configs/ppo_medium.yaml
+    python training/train_ppo.py configs/ppo_high.yaml --timesteps 50000
 
 YAML overrides CLI: if a config file is given, its values are used as defaults
 and any additional CLI flags override them.

@@ -21,20 +21,21 @@ stratos-environment/
 │   │   ├── reward_v1.py            ← Baseline: survival + action cost + failure penalty
 │   │   └── reward_v2.py            ← Research-grade: 5-component multi-objective reward
 │   │
-│   ├── dataset/                    ← Trajectory logging and dataset export
-│   │   ├── trajectory_logger.py    ← Per-step logger + multi-episode DatasetBuilder
-│   │   ├── experiment_metadata.py  ← Experiment config capture → JSON
-│   │   └── __init__.py
+│   ├── research/                   ← Research tooling and metrics
+│   │   ├── dataset/                ← Trajectory logging and dataset export
+│   │   │   ├── trajectory_logger.py    ← Per-step logger + multi-episode DatasetBuilder
+│   │   │   ├── experiment_metadata.py  ← Experiment config capture → JSON
+│   │   │   └── __init__.py
+│   │   │
+│   │   ├── experiments/            ← Structured experiment execution
+│   │   │   ├── experiment_runner.py    ← ExperimentRunner + EvaluationSummary + metrics
+│   │   │   └── __init__.py
+│   │   │
+│   │   └── policies/               ← Baseline reference policies
+│   │       ├── baselines.py            ← no_action, random, heuristic
+│   │       └── __init__.py
 │   │
-│   ├── experiments/                ← Structured experiment execution
-│   │   ├── experiment_runner.py    ← ExperimentRunner + EvaluationSummary + metrics
-│   │   └── __init__.py
-│   │
-│   ├── policies/                   ← Baseline reference policies
-│   │   ├── baselines.py            ← no_action, random, heuristic
-│   │   └── __init__.py
-│   │
-│   └── developer_control/          ← Research dashboard
+│   └── ui/                         ← Research dashboard
 │       └── control_panel.py        ← 6-page Streamlit control panel (sidebar nav)
 │
 ├── training/                       ← RL training and evaluation scripts
@@ -195,7 +196,7 @@ Range: [-3.5, +1] per step, -50 on terminal failure
 python training/train_ppo.py --profile medium --reward-version v2 --timesteps 200000 --seed 42
 
 # YAML config
-python training/train_ppo.py training/configs/ppo_medium.yaml
+python training/train_ppo.py configs/ppo_medium.yaml
 
 # Benchmark trained agent vs baselines
 python training/evaluate_rl_policy.py \
@@ -210,7 +211,7 @@ python training/evaluate_rl_policy.py \
 ## Developer Control Panel
 
 ```bash
-streamlit run stratos/developer_control/control_panel.py
+streamlit run stratos/ui/control_panel.py
 ```
 
 Six pages via sidebar navigation:

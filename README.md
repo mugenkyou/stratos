@@ -23,17 +23,17 @@ Gym RL Interface            stratos/environment/gym_env.py
         |
 Reward Modules              stratos/rewards/reward_v1.py  |  reward_v2.py
         |
-Dataset Generator           stratos/dataset/trajectory_logger.py
+Dataset Generator           stratos/research/dataset/trajectory_logger.py
         |
-Experiment Runner           stratos/experiments/experiment_runner.py
+Experiment Runner           stratos/research/experiments/experiment_runner.py
         |
-Baseline Policies           stratos/policies/baselines.py
+Baseline Policies           stratos/research/policies/baselines.py
         |
 RL Training                 training/train_ppo.py
         |
 RL Evaluation               training/evaluate_rl_policy.py
         |
-Developer Dashboard         stratos/developer_control/control_panel.py
+Developer Dashboard         stratos/ui/control_panel.py
 ```
 
 ---
@@ -55,17 +55,18 @@ stratos-environment/
 |   |   +-- reward_v1.py        Baseline survival reward
 |   |   +-- reward_v2.py        Multi-objective research reward
 |   |
-|   +-- dataset/                Trajectory logging + export
-|   |   +-- trajectory_logger.py   TrajectoryLogger + DatasetBuilder
-|   |   +-- experiment_metadata.py Experiment config capture -> JSON
+|   +-- research/               Research tools and baseline policies
+|   |   +-- dataset/            Trajectory logging + export
+|   |   |   +-- trajectory_logger.py   TrajectoryLogger + DatasetBuilder
+|   |   |   +-- experiment_metadata.py Experiment config capture -> JSON
+|   |   |
+|   |   +-- experiments/        Structured experiment execution
+|   |   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary
+|   |   |
+|   |   +-- policies/           Baseline reference policies
+|   |       +-- baselines.py        no_action, random, heuristic
 |   |
-|   +-- experiments/            Structured experiment execution
-|   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary
-|   |
-|   +-- policies/               Baseline reference policies
-|   |   +-- baselines.py        no_action, random, heuristic
-|   |
-|   +-- developer_control/
+|   +-- ui/                     Research dashboard
 |       +-- control_panel.py    6-page Streamlit dashboard (sidebar nav)
 |
 +-- training/                   RL training + evaluation scripts
@@ -200,7 +201,7 @@ obs, reward, terminated, truncated, info = env.step(0)
 
 ```bash
 # Via YAML config (recommended — fully reproducible)
-python training/train_ppo.py training/configs/ppo_medium.yaml
+python training/train_ppo.py configs/ppo_medium.yaml
 
 # Via CLI
 python training/train_ppo.py --profile medium --reward-version v2 --timesteps 200000 --seed 42
@@ -223,8 +224,8 @@ Output table shows: Mean Survival, Failure Rate, Avg Reward, Fault Recovery Rate
 ### 5. Run baseline comparison
 
 ```python
-from stratos.experiments import ExperimentRunner
-from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
+from stratos.research.experiments import ExperimentRunner
+from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
 
 runner = ExperimentRunner(env, base_dir="runs", fmt="csv")
 results = runner.run_comparison(
@@ -243,7 +244,7 @@ for name, s in results.items():
 ### 6. Developer control panel
 
 ```bash
-streamlit run stratos/developer_control/control_panel.py
+streamlit run stratos/ui/control_panel.py
 # Opens at http://localhost:8501
 ```
 

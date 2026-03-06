@@ -23,17 +23,17 @@ Gym RL Interface            stratos/environment/gym_env.py     (reward_v1 | rewa
         |
 Reward Modules              stratos/rewards/reward_v1.py  |  stratos/rewards/reward_v2.py
         |
-Dataset Generator           stratos/dataset/trajectory_logger.py
+Dataset Generator           stratos/research/dataset/trajectory_logger.py
         |
-Experiment Runner           stratos/experiments/experiment_runner.py
+Experiment Runner           stratos/research/experiments/experiment_runner.py
         |
-Baseline Policies           stratos/policies/baselines.py
+Baseline Policies           stratos/research/policies/baselines.py
         |
 RL Training Harness         training/train_ppo.py
         |
 RL Evaluation               training/evaluate_rl_policy.py
         |
-Developer Dashboard         stratos/developer_control/control_panel.py
+Developer Dashboard         stratos/ui/control_panel.py
 ```
 
 ---
@@ -149,7 +149,7 @@ A Streamlit-based 6-page research control panel accessible at `http://localhost:
 
 Run with:
 ```bash
-streamlit run stratos/developer_control/control_panel.py
+streamlit run stratos/ui/control_panel.py
 ```
 
 ---

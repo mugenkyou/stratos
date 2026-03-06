@@ -34,8 +34,8 @@ from stable_baselines3 import PPO
 from stratos.environment import (
     StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
 )
-from stratos.experiments import ExperimentRunner
-from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
+from stratos.research.experiments import ExperimentRunner
+from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
 
 # ---------------------------------------------------------------------------
 # CLI

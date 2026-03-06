@@ -1,9 +1,9 @@
 """
 STRATOS Experiment Control Panel — Phase 6 (Professional UI)
-stratos/developer_control/control_panel.py
+stratos/ui/control_panel.py
 
 Dark mission-control style research dashboard.
-Run with:  streamlit run stratos/developer_control/control_panel.py
+Run with:  streamlit run stratos/ui/control_panel.py
 """
 
 import json
@@ -247,7 +247,7 @@ def _make_env(profile: str, seed: int, reward_version: str = "v2", max_steps: in
 
 
 def _policy_map(seed: int):
-    from stratos.policies import no_action_policy, heuristic_policy, make_random_policy
+    from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
     return {
         "no_action": no_action_policy,
         "random":    make_random_policy(seed),
@@ -277,7 +277,7 @@ if page == "Experiment Launcher":
     if do_train:
         use_cfg = l_cfg != "(CLI mode)"
         cmd = ([sys.executable, "training/train_ppo.py",
-                f"training/configs/{l_cfg}", "--timesteps", str(int(l_ts)),
+                f"configs/{l_cfg}", "--timesteps", str(int(l_ts)),
                 "--seed", str(int(l_seed)), "--reward-version", l_rv]
                if use_cfg else
                [sys.executable, "training/train_ppo.py",
@@ -346,7 +346,7 @@ elif page == "Policy Comparison":
 
     if do_cmp:
         import pandas as pd
-        from stratos.experiments import ExperimentRunner
+        from stratos.research.experiments import ExperimentRunner
         with st.spinner("Running no_action / random / heuristic..."):
             env = _make_env(c_prof, int(c_seed), c_rv)
             runner = ExperimentRunner(env, base_dir=os.path.join(ROOT, "runs"), fmt="csv")

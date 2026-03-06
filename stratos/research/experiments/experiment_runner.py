@@ -37,8 +37,8 @@ from typing import Any, Callable, Dict, Optional
 import numpy as np
 import pandas as pd
 
-from stratos.dataset import DatasetBuilder
-from stratos.dataset.experiment_metadata import ExperimentMetadata, STRATOS_VERSION
+from stratos.research.dataset import DatasetBuilder
+from stratos.research.dataset.experiment_metadata import ExperimentMetadata, STRATOS_VERSION
 
 
 # ---------------------------------------------------------------------------
