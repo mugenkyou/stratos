@@ -335,9 +335,9 @@ class TestLoggerColumns:
         # 13 next_obs_* channels
         # true_battery, true_temperature, true_cpu, true_comms = 4
         # fault_type = 1
-        # action, action_name, reward, terminated, truncated = 5
-        # Total = 2 + 13 + 13 + 4 + 1 + 5 = 38
-        assert len(TrajectoryLogger.COLUMNS) == 38
+        # action, action_name, policy_name, reward, episode_return, episode_length, terminated, truncated = 8
+        # Total = 2 + 13 + 13 + 4 + 1 + 8 = 41
+        assert len(TrajectoryLogger.COLUMNS) == 41
 
     def test_log_step_produces_correct_columns(self):
         logger = TrajectoryLogger(episode_id=0)

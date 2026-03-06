@@ -258,12 +258,13 @@ Six pages: Experiment Launcher, Policy Comparison, Training Visualization, Actio
 runs/
 +-- models/
 |   +-- ppo_medium_v2_seed42.zip
-+-- rl_vs_baselines/
-    +-- comparison.json
-    +-- no_action/   dataset.csv  metadata.json  summary.json
-    +-- random/      dataset.csv  metadata.json  summary.json
-    +-- heuristic/   dataset.csv  metadata.json  summary.json
-    +-- ppo_agent/   dataset.csv  metadata.json  summary.json
++-- <experiment_name>/
+    +-- <timestamp>/
+        +-- no_action/   dataset.csv  metadata.json  summary.json
+        +-- random/      dataset.csv  metadata.json  summary.json
+        +-- heuristic/   dataset.csv  metadata.json  summary.json
+        +-- ppo_agent/   dataset.csv  metadata.json  summary.json
+    +-- comparison.json  (for vs baseline runs)
 ```
 
 ---
@@ -302,8 +303,8 @@ runs/
 ## Running Tests
 
 ```bash
-python -m pytest tests/ -q
-# 394 passed in ~8s
+python -m pytest tests/
+# 397 passed in ~10s
 ```
 
 Tests cover: physics correctness, fault injection, action mechanics, gym API compliance, SB3 compatibility, dataset export, experiment runner, reward_v1/v2 components, all 5 fault types, v1/v2 switching.
@@ -319,7 +320,7 @@ Tests cover: physics correctness, fault injection, action mechanics, gym API com
 | 2.5 | Extended Physics (13D obs, battery correction) | Done |
 | 3 | 7-Action Control System | Done |
 | 4 | RL Interface + Dataset Generation | Done |
-| 4.3 | 5 Fault Types + State-Dependent Probabilities | Done |
+| 4.3 | Robust 41D Dataset + Incremental Saving | Done |
 | 5 | Multi-Objective Reward v2 | Done |
 | 5.x | PPO Training + Benchmarking + YAML Configs | Done |
 | 6 | RL Experiment Pipeline + Developer Dashboard | Done |

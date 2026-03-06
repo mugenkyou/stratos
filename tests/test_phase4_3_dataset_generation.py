@@ -42,6 +42,11 @@ def test_dataset_contains_next_state():
     assert "next_obs_voltage" in df.columns
     assert "next_obs_battery_soc" in df.columns
     
+    # Check for new columns
+    assert "episode_length" in df.columns
+    assert "policy_name" in df.columns
+    assert len(df.columns) == 41
+    
     # Verify values logic
     assert df.loc[0, "obs_voltage"] > 0
     assert df.loc[0, "next_obs_voltage"] > 0
@@ -49,6 +54,10 @@ def test_dataset_contains_next_state():
     # Check that next_obs matches the next step's obs within the same episode
     if len(df) > 1:
         assert df.loc[0, "next_obs_voltage"] == df.loc[1, "obs_voltage"]
+        assert df.loc[0, "episode_length"] == 1
+        assert df.loc[1, "episode_length"] == 2
+        
+    assert (df["policy_name"] == "test_pol").all()
         
     shutil.rmtree("tests/temp_runs")
 

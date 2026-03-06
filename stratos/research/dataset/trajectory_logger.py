@@ -83,15 +83,17 @@ class TrajectoryLogger:
         # Fault metadata
         "fault_type",
         # Action metadata
-        "action", "action_name",
+        "action", "action_name", "policy_name",
         # RL quantities
-        "reward", "terminated", "truncated",
+        "reward", "episode_return", "episode_length", "terminated", "truncated",
     ]
 
-    def __init__(self, episode_id: int, radiation_intensity: float = 0.0) -> None:
+    def __init__(self, episode_id: int, radiation_intensity: float = 0.0, policy_name: str = "unknown") -> None:
         self._episode_id = episode_id
         self._radiation_intensity = radiation_intensity
+        self._policy_name = policy_name
         self._rows: List[dict] = []
+        self._episode_return = 0.0
 
     def log_step(
         self,
@@ -127,6 +129,8 @@ class TrajectoryLogger:
         # Build obs columns {obs_voltage: ..., obs_current_draw: ..., ...}
         obs_row = {f"obs_{k}": float(obs[i]) for i, k in enumerate(OBS_KEYS)}
         next_obs_row = {f"next_obs_{k}": float(next_obs[i]) for i, k in enumerate(OBS_KEYS)}
+        
+        self._episode_return += float(reward)
 
         self._rows.append({
             "episode_id":     self._episode_id,
@@ -140,7 +144,10 @@ class TrajectoryLogger:
             "fault_type":     fault_event.fault_type.name if fault_event else None,
             "action":         int(action),
             "action_name":    ActionType(action).name,
+            "policy_name":    self._policy_name,
             "reward":         float(reward),
+            "episode_return": self._episode_return,
+            "episode_length": step,
             "terminated":     bool(terminated),
             "truncated":      bool(truncated),
         })
@@ -256,6 +263,7 @@ class DatasetBuilder:
             logger = TrajectoryLogger(
                 episode_id=ep_id,
                 radiation_intensity=self._env.radiation_intensity,
+                policy_name=policy_name,
             )
 
             terminated = truncated = False

@@ -62,9 +62,11 @@ stratos-environment/
 ├── runs/                           ← Experiment outputs  [gitignored]
 │   ├── models/                     ← Saved PPO .zip files
 │   └── <experiment_name>/
-│       ├── dataset.csv
-│       ├── metadata.json
-│       └── summary.json
+│       └── <timestamp>/
+│           └── <policy_name>/
+│               ├── dataset.csv     ← 41-column trajectory (s, a, r, s')
+│               ├── metadata.json   ← Env + Policy config
+│               └── summary.json    ← Computed metrics
 │
 ├── .streamlit/config.toml          ← Dark theme configuration
 ├── README.md
@@ -96,19 +98,24 @@ stratos-environment/
 
 ---
 
-## Action Space
+## Dataset Schema (41 Columns)
 
-`Discrete(7)` — all costs normalised to `[0, 1]`:
+The `TrajectoryLogger` exports a flat CSV/Parquet with 41 columns. Rows represent full RL transitions: $(s_t, a_t, r_t, s_{t+1}, \text{info})$.
 
-| ID | Action | Cost | Use when |
-|---|---|---|---|
-| 0 | `NO_ACTION` | 0.0 | Nominal conditions |
-| 1 | `SUBSYSTEM_RESET` | 0.5 | Fault flag active, subsystem degraded |
-| 2 | `MEMORY_SCRUB` | 0.4 | SEU or memory fault active |
-| 3 | `LOAD_SHEDDING` | 0.3 | High cpu_load or current_draw |
-| 4 | `POWER_CYCLE` | 0.8 | Latch-up or power fault |
-| 5 | `THERMAL_THROTTLING` | 0.2 | High cpu_temperature |
-| 6 | `ISOLATE_SUBSYSTEM` | 1.0 | Cascading failure risk |
+| Category | Columns | Description |
+|---|---|---|
+| **Identifiers** | `episode_id`, `step` | Step 1 starts at t=0 |
+| **State** ($s_t$) | `obs_voltage` ... `obs_recent_fault_count` | 13 observation variables at time $t$ |
+| **Next State** ($s_{t+1}$) | `next_obs_voltage` ... `next_obs_recent_fault_count` | 13 observation variables at time $t+1$ |
+| **True State** | `true_battery`, `true_temperature`, `true_cpu`, `true_comms` | Unperturbed ground truth |
+| **Faults** | `fault_type` | Name of fault event at time $t$ |
+| **Action** | `action`, `action_name`, `policy_name` | Action ID, label, and generating policy |
+| **RL Metrics** | `reward`, `episode_return`, `episode_length` | Current reward, cumulative reward, total steps |
+| **Termination** | `terminated`, `truncated` | Episode end flags |
+
+> [!NOTE]
+> **Incremental Saving:** Datasets are appended to disk after *every episode* to prevent data loss.
+> **Isolation:** Every run is stored in a unique directory: `runs/<exp>/<YYYY_MM_DD_HH_MM_SS>/<policy>/`.
 
 ---
 
