@@ -217,17 +217,23 @@ class StratosEnv:
             action_effect=action_effect,   # Phase 2: power + memory models use this
         )
 
-        # --- 4. Flag computation [Phase 5] ---
-        # a) Radiation fault flags from this step's fault event
-        seu_flag     = 1 if (fault_event is not None and fault_event.fault_type == FaultType.SEU)     else 0
-        latchup_flag = 1 if (fault_event is not None and fault_event.fault_type == FaultType.LATCH_UP) else 0
+        # --- 4. Flag computation [Phase 4 + 5] ---
+        # a) Radiation fault flags — fault injection can set these directly;
+        #    we also OR with threshold-based checks so both paths set the flag.
+        seu_flag     = 1 if (fault_event is not None and fault_event.fault_type == FaultType.SEU)          else 0
+        latchup_flag = 1 if (fault_event is not None and fault_event.fault_type == FaultType.LATCH_UP)      else 0
 
-        # b) Threshold-based flags
-        thermal_fault = 1 if self._state.temperature      > self._sbounds.temperature_max     else 0
-        memory_fault  = 1 if self._state.memory_integrity < self._sbounds.memory_fault_thresh  else 0
-        power_fault   = 1 if self._state.battery_level    < self._sbounds.battery_critical    else 0
+        # b) New Phase 4 fault types from injection
+        thermal_inj = 1 if (fault_event is not None and fault_event.fault_type == FaultType.THERMAL_RUNAWAY)    else 0
+        memory_inj  = 1 if (fault_event is not None and fault_event.fault_type == FaultType.MEMORY_CORRUPTION)  else 0
+        power_inj   = 1 if (fault_event is not None and fault_event.fault_type == FaultType.POWER_FAULT)         else 0
 
-        # c) Recent fault count
+        # c) Threshold-based flags (OR with injection)
+        thermal_fault = max(thermal_inj, 1 if self._state.temperature      > self._sbounds.temperature_max    else 0)
+        memory_fault  = max(memory_inj,  1 if self._state.memory_integrity < self._sbounds.memory_fault_thresh else 0)
+        power_fault   = max(power_inj,   1 if self._state.battery_level    < self._sbounds.battery_critical   else 0)
+
+        # d) Recent fault count
         recent_faults = sum(1 for e in self._fault_buffer if e is not None)
         recent_fault_count = recent_faults / 10.0
 

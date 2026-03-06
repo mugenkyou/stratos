@@ -79,6 +79,11 @@ VOLTAGE_NOMINAL_RESET:   float = 0.85
 CURRENT_DRAW_NOMINAL_RESET: float = 0.40
 POWER_CYCLE_BATTERY_COST:   float = 0.10  # battery_soc cost per power cycle
 
+# Phase 4 fault flag physics — reactions to active fault flags
+# Applied in StateTransition.step() AFTER normal physics, per-step when flag is set.
+THERMAL_RUNAWAY_RATE:     float = 0.05   # cpu_temperature escalation per step when thermal_fault_flag=1
+MEMORY_CORRUPTION_RATE:   float = 0.04   # memory_integrity drop per step when memory_fault_flag=1
+POWER_FAULT_VOLTAGE_AMP:  float = 0.05   # voltage perturbation amplitude when power_fault_flag=1
 
 # ---------------------------------------------------------------------------
 # PhysicsConfig dataclass — injectable wrapper around the constants above
