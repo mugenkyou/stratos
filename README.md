@@ -267,6 +267,9 @@ runs/
     +-- comparison.json  (for vs baseline runs)
 ```
 
+> **Testing your own algorithms?**
+> See the [Custom Agent Integration Guide](./CUSTOM_AGENTS.md) to learn how to hook your own RL models into the STRATOS `ExperimentRunner` and visualize them on the dashboard!
+
 ---
 
 ## Evaluation Metrics
