@@ -130,7 +130,9 @@ The ExperimentRunner collects multi-episode trajectories and computes:
 | energy_usage | Mean current_draw across all steps |
 | action_distribution | Fraction of steps per action |
 
-Results are persisted to `runs/<experiment_name>/` as `dataset.csv`, `metadata.json`, and `summary.json`.
+Results are persisted securely into timestamped directories (`runs/<experiment_name>/<timestamp>/<policy>/`) to prevent data loss. 
+
+The generated `dataset.csv` contains a robust 41-column schema representing the full RL Markov transition $(s_t, a_t, r_t, s_{t+1}, \text{info})$. For documentation on hooking custom algorithms into this pipeline, see [CUSTOM_AGENTS.md](./CUSTOM_AGENTS.md).
 
 ---
 
@@ -142,6 +144,7 @@ A Streamlit-based 6-page research control panel accessible at `http://localhost:
 |---|---|
 | Experiment Launcher | Train PPO + evaluate models |
 | Policy Comparison | Run and compare baselines |
+| Fault Analysis | Analyze cascading faults and recovery rates |
 | Training Visualization | Reward and survival curves |
 | Action Distribution | Action usage histograms |
 | Experiment History | Browse all runs/ summaries |
@@ -187,7 +190,7 @@ streamlit run stratos/ui/control_panel.py
 | 2.5 | Extended Physics (13D obs) | Done |
 | 3 | 7-Action Control System | Done |
 | 4 | RL Interface + Dataset Pipeline | Done |
-| 4.3 | 5 Fault Types + State-Dependent Probabilities | Done |
+| 4.3 | Robust 41D Dataset + Incremental Saving | Done |
 | 5 | Multi-Objective Reward v2 | Done |
 | 5.x | PPO Training + Benchmarking | Done |
 | 6 | RL Experiment Pipeline + Dashboard | Done |
