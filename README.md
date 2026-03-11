@@ -80,6 +80,7 @@ stratos-environment/
 |
 +-- tests/                      394 tests across all phases (gitignored)
 +-- runs/                       Experiment outputs (gitignored)
++-- models/                     Completed model weights (tracked in Git)
 +-- .streamlit/config.toml      Dark theme configuration
 +-- README.md
 +-- ARCHITECTURE.md

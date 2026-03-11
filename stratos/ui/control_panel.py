@@ -365,19 +365,39 @@ if page == "Experiment Launcher":
     st.markdown("---")
     st.markdown("## Model Evaluation")
 
-    # Re-discover models
-    model_dir = os.path.join(ROOT, "runs", "models")
+    # Re-discover models from both runs/models and root models/
     available_models = []
-    if os.path.exists(model_dir):
-        for f in sorted(os.listdir(model_dir)):
+    
+    # Check runs/models
+    runs_model_dir = os.path.join(ROOT, "runs", "models")
+    if os.path.exists(runs_model_dir):
+        for f in sorted(os.listdir(runs_model_dir)):
             if f.endswith(".zip"):
                 available_models.append(os.path.join("runs", "models", f).replace("\\", "/"))
-    if not available_models:
-        available_models = ["runs/models/ppo_medium_v2_seed42"]
+                
+    # Check root models/
+    root_model_dir = os.path.join(ROOT, "models")
+    if os.path.exists(root_model_dir):
+        for f in sorted(os.listdir(root_model_dir)):
+            if f.endswith(".zip"):
+                available_models.append(os.path.join("models", f).replace("\\", "/"))
+                
+    # If no models found in predefined directories, provide a placeholder
+    default_model = available_models[0] if available_models else "runs/models/ppo_medium_v2_seed42.zip"
 
     with st.form("eval_form"):
         ec1, ec2, ec3, ec4 = st.columns([3, 1, 1, 1])
-        e_path = ec1.selectbox("Select Model", available_models, key="e_path")
+        # Use a combobox-like approach by providing a selectbox but allowing an override text input
+        st.markdown("<small style='color:#888;'>Select an existing model or toggle 'Custom Path' to enter one manually:</small>", unsafe_allow_html=True)
+        use_custom_path = st.checkbox("Enter Custom Path")
+        
+        if use_custom_path:
+            e_path_input = ec1.text_input("Custom Model Path", value=default_model, key="e_path_custom", help="Enter path to .zip file relative to repository root")
+            e_path = e_path_input
+        else:
+            e_path_select = ec1.selectbox("Select Model", available_models if available_models else [default_model], key="e_path_sel")
+            e_path = e_path_select
+            
         e_eps  = ec2.number_input("Episodes", 1, 500, 20, key="e_eps")
         e_prof = ec3.selectbox("Profile", PROFILES, index=2, key="e_prof")
         e_rv   = ec4.selectbox("Reward version", REWARD_VERS, key="e_rv")
@@ -386,7 +406,7 @@ if page == "Experiment Launcher":
     if do_eval:
         mf = e_path.removesuffix(".zip") + ".zip"
         if not os.path.exists(os.path.join(ROOT, mf)):
-            st.warning(f"Model not found: {mf}")
+            st.error(f"Model not found: {mf}")
         else:
             cmd = [sys.executable, "training/evaluate_rl_policy.py",
                    "--model-path", e_path.removesuffix(".zip"),
