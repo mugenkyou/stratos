@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 
 import streamlit as st
 
@@ -169,6 +170,40 @@ def _strip_ansi(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Model format detection
+# ---------------------------------------------------------------------------
+
+def _detect_model_format(model_path: str) -> str:
+    """
+    Detect the format of a model zip file.
+    
+    Args:
+        model_path: Path to the model .zip file
+        
+    Returns:
+        'ppo' for Stable-Baselines3 PPO models
+        'causal-rl' for Causal RL models
+        'unknown' for unrecognized formats
+    """
+    try:
+        with zipfile.ZipFile(model_path, 'r') as z:
+            files = z.namelist()
+            
+            # Check for Stable-Baselines3 format
+            if 'data' in files and 'policy.pth' in files:
+                return 'ppo'
+            
+            # Check for Causal RL format
+            elif 'discovery.pt' in files and 'scm.pt' in files:
+                return 'causal-rl'
+            
+            else:
+                return 'unknown'
+    except Exception:
+        return 'unknown'
+
+
+# ---------------------------------------------------------------------------
 # Sidebar — navigation and system status
 # ---------------------------------------------------------------------------
 
@@ -309,6 +344,10 @@ if page == "Experiment Launcher":
         if l_save.strip():
             cmd += ["--save-path", l_save.strip()]
         
+        # Set PYTHONPATH so subprocess can import stratos module
+        env = os.environ.copy()
+        env['PYTHONPATH'] = ROOT
+        
         st.markdown("### Training Logs")
         status_box = st.empty()
         status_box.info("Training in progress...")
@@ -317,7 +356,7 @@ if page == "Experiment Launcher":
         log_box = log_expander.empty()
         
         proc = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT, env=env
         )
         
         logs = []
@@ -408,19 +447,45 @@ if page == "Experiment Launcher":
         if not os.path.exists(os.path.join(ROOT, mf)):
             st.error(f"Model not found: {mf}")
         else:
-            cmd = [sys.executable, "training/evaluate_rl_policy.py",
+            # Detect model format
+            model_format = _detect_model_format(os.path.join(ROOT, mf))
+            
+            # Select appropriate evaluation script
+            if model_format == 'ppo':
+                eval_script = "training/evaluate_rl_policy.py"
+                st.info(f"Detected format: Stable-Baselines3 PPO")
+            elif model_format == 'causal-rl':
+                eval_script = "training/evaluate_causal_rl.py"
+                st.info(f"Detected format: Causal RL")
+            else:
+                st.error(f"Unknown model format. Model must be either Stable-Baselines3 PPO or Causal RL.")
+                st.stop()
+            
+            cmd = [sys.executable, eval_script,
                    "--model-path", e_path.removesuffix(".zip"),
                    "--radiation-profile", e_prof,
                    "--episodes", str(int(e_eps)),
                    "--reward-version", e_rv]
-            with st.spinner("Evaluating..."):
-                res = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+            
+            # Set PYTHONPATH so subprocess can import stratos module
+            env = os.environ.copy()
+            env['PYTHONPATH'] = ROOT
+            
+            with st.spinner(f"Evaluating {model_format.upper()} model..."):
+                res = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env)
+            
             if res.returncode == 0:
                 st.success("Evaluation complete.")
-                st.code(res.stdout, language=None)
+                # Strip ANSI codes from output for cleaner display
+                stdout_clean = _strip_ansi(res.stdout)
+                st.code(stdout_clean, language=None)
             else:
                 st.error("Evaluation failed.")
-                st.code(res.stderr, language=None)
+                stderr_clean = _strip_ansi(res.stderr)
+                st.code(stderr_clean, language=None)
+                # Also show stdout for debugging
+                if res.stdout:
+                    st.code(_strip_ansi(res.stdout), language=None)
 
 
 # ============================================================
