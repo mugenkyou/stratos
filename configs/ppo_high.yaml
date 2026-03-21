@@ -1,11 +1,16 @@
-experiment_name: ppo_high
+# Optimized PPO config for HIGH radiation - target 1000 steps survival
+experiment_name: ppo_high_optimized
 radiation_profile: high
-timesteps: 300000
+timesteps: 1500000
 seed: 42
+reward_version: v2
+max_steps: 1000  # Episode length target
 
 ppo:
   learning_rate: 0.0003
-  gamma: 0.99
-  n_steps: 2048
-  batch_size: 64
-  ent_coef: 0.02
+  gamma: 0.995          # Long-horizon planning
+  n_steps: 4096         # Larger rollouts
+  batch_size: 256       # Larger batches for stability
+  ent_coef: 0.08        # More exploration for harder environment
+  gae_lambda: 0.98      # Better advantage estimation
+  net_arch: "256,256"   # Bigger network

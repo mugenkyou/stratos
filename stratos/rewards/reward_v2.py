@@ -39,16 +39,16 @@ from stratos.environment.actions import ActionType, ACTION_COSTS
 
 
 # ---------------------------------------------------------------------------
-# Weights (tunable — override via PhysicsConfig or experiment config)
+# Optimized weights for 1000-step survival training
 # ---------------------------------------------------------------------------
 
-W1_UPTIME:            float = 1.0
-W2_FAULT_SEVERITY:    float = 2.0
-W3_ENERGY_USAGE:      float = 0.3
-W4_RECOVERY_LATENCY:  float = 1.5
-W5_ACTION_COST:       float = 0.1
+W1_UPTIME:            float = 1.5   # Increased: prioritize staying alive
+W2_FAULT_SEVERITY:    float = 1.0   # Reduced: don't over-penalize faults
+W3_ENERGY_USAGE:      float = 0.1   # Reduced: battery conservation matters less than survival
+W4_RECOVERY_LATENCY:  float = 0.5   # Reduced: don't rush to nominal, survive first
+W5_ACTION_COST:       float = 0.05  # Reduced: allow more actions when needed
 
-FAILURE_PENALTY:      float = -50.0
+FAILURE_PENALTY:      float = -30.0 # Reduced: less harsh, encourages exploration
 
 # Max number of fault flags that can be simultaneously active (5 binary flags)
 _MAX_FAULT_FLAGS: int = 5

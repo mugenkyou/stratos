@@ -1,0 +1,77 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# STRATOS — Pure Causal RL Curriculum Config (OPTIMIZED)
+# Algorithm: Structural Causal Model (SCM) + Do-Calculus
+# No neural network. No gradient descent.
+#
+# OPTIMIZED for 1000 step survival in all 4 phases
+# Physics ceiling: ~1285 steps (battery drain = 0.0007/step)
+#
+# Usage:
+#   python training/train_pure_causal.py configs/causal_curriculum.yaml
+#
+# Hardware:
+#   CPU (i5 9th gen) — all computation (SCM is pure numpy OLS)
+#   GPU not needed for pure causal RL
+# ══════════════════════════════════════════════════════════════════════════════
+
+experiment_name: pure_causal_rl_curriculum_optimized
+seed: 42
+
+causal:
+  alpha: 0.03                    # Lower alpha for more edges in DAG
+  max_telemetry_samples: 100000  # Increased cap for better SCM fitting
+
+phases:
+
+  - index: 1
+    name: LOW
+    radiation_profile: low
+    description: "Rare faults — SCM learns basic causal structure"
+    telemetry_steps: 50000       # Increased from 20k for better fitting
+    eval_episodes: 100           # Increased from 50
+    max_steps: 1000              # Target survival: 1000 steps
+    output:
+      policy_path: models/causal/causal_policy_phase1_low.pkl
+      dag_path: data/curriculum/dag_phase1_low.pkl
+      telemetry_path: data/curriculum/telemetry_phase1_low.parquet
+
+  - index: 2
+    name: MEDIUM
+    radiation_profile: medium
+    description: "Moderate faults — SCM refines fault relationships"
+    telemetry_steps: 50000       # Increased from 20k
+    eval_episodes: 150           # Increased from 100
+    max_steps: 1000              # Target survival: 1000 steps
+    output:
+      policy_path: models/causal/causal_policy_phase2_medium.pkl
+      dag_path: data/curriculum/dag_phase2_medium.pkl
+      telemetry_path: data/curriculum/telemetry_phase2_medium.parquet
+
+  - index: 3
+    name: HIGH
+    radiation_profile: high
+    description: "Frequent cascades — SCM learns dense causal structure"
+    telemetry_steps: 50000       # Increased from 20k
+    eval_episodes: 200           # Increased from 150
+    max_steps: 1000              # Target survival: 1000 steps
+    output:
+      policy_path: models/causal/causal_policy_phase3_high.pkl
+      dag_path: data/curriculum/dag_phase3_high.pkl
+      telemetry_path: data/curriculum/telemetry_phase3_high.parquet
+
+  - index: 4
+    name: STORM
+    radiation_profile: storm
+    description: "Solar particle event — SCM at maximum complexity"
+    telemetry_steps: 50000       # Increased from 20k
+    eval_episodes: 300           # Increased from 200
+    max_steps: 1000              # Target survival: 1000 steps
+    output:
+      policy_path: models/causal/causal_policy_phase4_storm.pkl
+      dag_path: data/curriculum/dag_phase4_storm.pkl
+      telemetry_path: data/curriculum/telemetry_phase4_storm.parquet
+
+output:
+  final_policy: models/causal/causal_policy_final.pkl
+  summary: models/causal/curriculum_summary.json
+  out_dir: models/causal/

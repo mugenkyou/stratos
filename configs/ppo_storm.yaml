@@ -1,0 +1,16 @@
+# Optimized PPO config for STORM radiation - target 1000 steps survival
+experiment_name: ppo_storm_optimized
+radiation_profile: storm
+timesteps: 2000000
+seed: 42
+reward_version: v2
+max_steps: 1000  # Episode length target
+
+ppo:
+  learning_rate: 0.0003
+  gamma: 0.995          # Long-horizon planning
+  n_steps: 4096         # Larger rollouts
+  batch_size: 256       # Larger batches for stability
+  ent_coef: 0.10        # Maximum exploration for extreme environment
+  gae_lambda: 0.98      # Better advantage estimation
+  net_arch: "256,256"   # Bigger network

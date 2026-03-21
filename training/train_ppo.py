@@ -77,19 +77,23 @@ parser.add_argument("--profile",    default=yaml_config.get("radiation_profile",
                     choices=["low", "medium", "high", "storm"])
 parser.add_argument("--timesteps",  type=int, default=yaml_config.get("timesteps", 100_000))
 parser.add_argument("--seed",       type=int, default=yaml_config.get("seed", 42))
-parser.add_argument("--max-steps",  type=int, default=1000)
+parser.add_argument("--max-steps",  type=int, default=yaml_config.get("max_steps", 1000),
+                    help="Target episode length (survival goal)")
 parser.add_argument("--save-path",  default=None,
                     help="Output path (no .zip). Defaults to auto-named path.")
 parser.add_argument("--reward-version", default=yaml_config.get("reward_version", "v2"),
                     choices=["v1", "v2"],
                     help="Reward function version: v2=multi-objective (default), v1=baseline")
 
-# PPO hyperparameters (overridable via CLI)
+# PPO hyperparameters (optimized for long-horizon survival)
 parser.add_argument("--lr",         type=float, default=ppo_cfg.get("learning_rate", 3e-4))
-parser.add_argument("--gamma",      type=float, default=ppo_cfg.get("gamma", 0.99))
-parser.add_argument("--n-steps",    type=int,   default=ppo_cfg.get("n_steps", 2048))
-parser.add_argument("--batch-size", type=int,   default=ppo_cfg.get("batch_size", 64))
-parser.add_argument("--ent-coef",   type=float, default=ppo_cfg.get("ent_coef", 0.01))
+parser.add_argument("--gamma",      type=float, default=ppo_cfg.get("gamma", 0.995))
+parser.add_argument("--n-steps",    type=int,   default=ppo_cfg.get("n_steps", 4096))
+parser.add_argument("--batch-size", type=int,   default=ppo_cfg.get("batch_size", 256))
+parser.add_argument("--ent-coef",   type=float, default=ppo_cfg.get("ent_coef", 0.05))
+parser.add_argument("--gae-lambda", type=float, default=ppo_cfg.get("gae_lambda", 0.98))
+parser.add_argument("--net-arch",   type=str,   default=ppo_cfg.get("net_arch", "256,256"),
+                    help="Network architecture as comma-separated layer sizes")
 
 args = parser.parse_args(raw_args)
 
@@ -148,8 +152,12 @@ env = StratosGymEnv(
 )
 
 # ---------------------------------------------------------------------------
-# PPO model
+# PPO model with custom architecture
 # ---------------------------------------------------------------------------
+
+# Parse network architecture
+net_arch = [int(x) for x in args.net_arch.split(",")]
+policy_kwargs = dict(net_arch=net_arch)
 
 model = PPO(
     policy="MlpPolicy",
@@ -159,9 +167,10 @@ model = PPO(
     n_steps=args.n_steps,
     batch_size=args.batch_size,
     n_epochs=10,
-    gae_lambda=0.95,
+    gae_lambda=args.gae_lambda,
     clip_range=0.2,
     ent_coef=args.ent_coef,
+    policy_kwargs=policy_kwargs,
     verbose=1,
     seed=args.seed,
 )
@@ -182,6 +191,7 @@ print(f"  Timesteps  : {args.timesteps:,}")
 print(f"  Seed       : {args.seed}")
 print(f"  LR / Gamma : {args.lr} / {args.gamma}")
 print(f"  n_steps    : {args.n_steps}  batch={args.batch_size}  ent={args.ent_coef}")
+print(f"  gae_lambda : {args.gae_lambda}  net_arch={net_arch}")
 print(f"  Save path  : {args.save_path}.zip")
 print(f"{'='*60}\n")
 

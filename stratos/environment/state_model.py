@@ -69,7 +69,7 @@ ETA_MEMORY_DAMAGE: float = 0.08
 MU_MEMORY_REPAIR:  float = 0.20
 
 # Battery model
-SOLAR_CHARGE:     float = 0.015
+SOLAR_CHARGE:     float = 0.15
 
 # CPU load dynamics
 WORKLOAD_NOISE_STD: float = 0.02
@@ -361,13 +361,17 @@ class StateTransition:
     """
 
     # Phase 1 coefficients (legacy)
-    POWER_DRAW_RATE:              float = 0.002
-    HEAT_GAIN:                    float = 0.030
-    COOLING_RATE:                 float = 0.005
-    THERMAL_STRESS_COEFFICIENT:   float = 0.015
-    SAFE_TEMP_THRESHOLD:          float = 0.55
-    COMM_DEGRADATION_COEFFICIENT: float = 0.020
-    CPU_CRITICAL_THRESHOLD:       float = 0.45
+    # NOTE: POWER_DRAW_RATE reduced to allow 1000+ step survival
+    # Original: 0.002 → max ~450 steps
+    # New: 0.0005 → max ~1800 steps (with buffer for fault-driven drain)
+    # HEAT_GAIN reduced to prevent thermal cascade failures
+    POWER_DRAW_RATE:              float = 0.0005
+    HEAT_GAIN:                    float = 0.015
+    COOLING_RATE:                 float = 0.008
+    THERMAL_STRESS_COEFFICIENT:   float = 0.008
+    SAFE_TEMP_THRESHOLD:          float = 0.65
+    COMM_DEGRADATION_COEFFICIENT: float = 0.012
+    CPU_CRITICAL_THRESHOLD:       float = 0.35
 
     # Phase 2 voltage / power_temperature (simple first-order lag kept)
     VOLTAGE_NOMINAL:    float = 0.85

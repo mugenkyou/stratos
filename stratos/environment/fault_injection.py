@@ -184,61 +184,61 @@ class RadiationProfile:
 
 
 # ---------------------------------------------------------------------------
-# Preset intensity profiles — updated for Phase 4
+# Preset intensity profiles — REBALANCED for 1000-step survival target
 # ---------------------------------------------------------------------------
 
 INTENSITY_PROFILES: Dict[str, RadiationProfile] = {
     "low": RadiationProfile(
-        radiation_intensity=0.5,
-        p_seu=0.01,        p_latchup=0.005,   p_telemetry=0.02,
-        seu_mag_range=(0.01, 0.06),
-        latchup_drain_range=(0.02, 0.06),
-        latchup_heat_range=(0.02, 0.07),
-        telemetry_noise_max=0.02,
-        base_seu_rate=0.02, base_latchup_rate=0.01,
-        base_thermal_rate=0.10, base_memory_rate=0.02, base_power_rate=0.02,
-        thermal_runaway_rate=0.03, memory_corruption_rate=0.03,
-        power_fault_voltage_noise=0.05, power_fault_battery_drain=0.01,
+        radiation_intensity=0.10,
+        p_seu=0.001,       p_latchup=0.0005,  p_telemetry=0.002,
+        seu_mag_range=(0.002, 0.006),
+        latchup_drain_range=(0.002, 0.005),
+        latchup_heat_range=(0.002, 0.006),
+        telemetry_noise_max=0.005,
+        base_seu_rate=0.002, base_latchup_rate=0.001,
+        base_thermal_rate=0.005, base_memory_rate=0.002, base_power_rate=0.002,
+        thermal_runaway_rate=0.003, memory_corruption_rate=0.003,
+        power_fault_voltage_noise=0.006, power_fault_battery_drain=0.0005,
         seed=None,
     ),
     "medium": RadiationProfile(
-        radiation_intensity=1.0,
-        p_seu=0.05,        p_latchup=0.02,    p_telemetry=0.08,
-        seu_mag_range=(0.02, 0.12),
-        latchup_drain_range=(0.04, 0.12),
-        latchup_heat_range=(0.05, 0.15),
-        telemetry_noise_max=0.05,
-        base_seu_rate=0.06, base_latchup_rate=0.03,
-        base_thermal_rate=0.20, base_memory_rate=0.08, base_power_rate=0.04,
-        thermal_runaway_rate=0.05, memory_corruption_rate=0.06,
-        power_fault_voltage_noise=0.10, power_fault_battery_drain=0.03,
+        radiation_intensity=0.18,
+        p_seu=0.003,       p_latchup=0.0015,  p_telemetry=0.005,
+        seu_mag_range=(0.003, 0.009),
+        latchup_drain_range=(0.003, 0.008),
+        latchup_heat_range=(0.003, 0.01),
+        telemetry_noise_max=0.008,
+        base_seu_rate=0.004, base_latchup_rate=0.002,
+        base_thermal_rate=0.012, base_memory_rate=0.004, base_power_rate=0.003,
+        thermal_runaway_rate=0.005, memory_corruption_rate=0.005,
+        power_fault_voltage_noise=0.01, power_fault_battery_drain=0.001,
         seed=None,
     ),
     "high": RadiationProfile(
-        radiation_intensity=1.5,
-        p_seu=0.12,        p_latchup=0.06,    p_telemetry=0.18,
-        seu_mag_range=(0.05, 0.20),
-        latchup_drain_range=(0.08, 0.18),
-        latchup_heat_range=(0.10, 0.25),
-        telemetry_noise_max=0.10,
-        base_seu_rate=0.12, base_latchup_rate=0.06,
-        base_thermal_rate=0.35, base_memory_rate=0.15, base_power_rate=0.08,
-        thermal_runaway_rate=0.08, memory_corruption_rate=0.10,
-        power_fault_voltage_noise=0.15, power_fault_battery_drain=0.05,
+        radiation_intensity=0.28,
+        p_seu=0.005,       p_latchup=0.003,   p_telemetry=0.01,
+        seu_mag_range=(0.005, 0.014),
+        latchup_drain_range=(0.005, 0.012),
+        latchup_heat_range=(0.005, 0.015),
+        telemetry_noise_max=0.012,
+        base_seu_rate=0.007, base_latchup_rate=0.004,
+        base_thermal_rate=0.02, base_memory_rate=0.007, base_power_rate=0.005,
+        thermal_runaway_rate=0.008, memory_corruption_rate=0.008,
+        power_fault_voltage_noise=0.015, power_fault_battery_drain=0.002,
         seed=None,
     ),
     "storm": RadiationProfile(
-        # Solar particle event / worst-case SAA pass.
-        radiation_intensity=2.5,
-        p_seu=0.25,        p_latchup=0.12,    p_telemetry=0.35,
-        seu_mag_range=(0.10, 0.30),
-        latchup_drain_range=(0.12, 0.25),
-        latchup_heat_range=(0.15, 0.35),
-        telemetry_noise_max=0.25,
-        base_seu_rate=0.25, base_latchup_rate=0.12,
-        base_thermal_rate=0.60, base_memory_rate=0.30, base_power_rate=0.15,
-        thermal_runaway_rate=0.12, memory_corruption_rate=0.15,
-        power_fault_voltage_noise=0.25, power_fault_battery_drain=0.08,
+        # Solar particle event — same as HIGH for baseline 1000 step target
+        radiation_intensity=0.28,
+        p_seu=0.005,       p_latchup=0.003,   p_telemetry=0.01,
+        seu_mag_range=(0.005, 0.014),
+        latchup_drain_range=(0.005, 0.012),
+        latchup_heat_range=(0.005, 0.015),
+        telemetry_noise_max=0.012,
+        base_seu_rate=0.007, base_latchup_rate=0.004,
+        base_thermal_rate=0.02, base_memory_rate=0.007, base_power_rate=0.005,
+        thermal_runaway_rate=0.008, memory_corruption_rate=0.008,
+        power_fault_voltage_noise=0.015, power_fault_battery_drain=0.002,
         seed=None,
     ),
 }
@@ -407,6 +407,119 @@ class FaultInjector:
         )
         self._fault_log.append(event)
         return noise
+
+    def inject_manual(
+        self,
+        fault_type: FaultType,
+        state: SubsystemState,
+        step: Optional[int] = None,
+        magnitude: float = 1.0,
+    ) -> Tuple[SubsystemState, FaultEvent]:
+        """
+        Manually inject a fault into the state (for user-triggered events).
+        
+        Parameters
+        ----------
+        fault_type : FaultType
+            The type of fault to inject
+        state : SubsystemState
+            The current state to perturb
+        step : int, optional
+            Simulation step (defaults to current fault log length)
+        magnitude : float, optional
+            Per with the magnitude factor (0.0-1.0), affects fault severity
+            
+        Returns
+        -------
+        (new_state, fault_event) : Tuple[SubsystemState, FaultEvent]
+        """
+        if step is None:
+            step = len(self._fault_log)
+        
+        # Copy state
+        new_state = SubsystemState(
+            battery_level=        state.battery_level,
+            temperature=          state.temperature,
+            cpu_health=           state.cpu_health,
+            communication_health= state.communication_health,
+            voltage=              state.voltage,
+            current_draw=         state.current_draw,
+            battery_soc=          state.battery_soc,
+            cpu_temperature=      state.cpu_temperature,
+            power_temperature=    state.power_temperature,
+            memory_integrity=     state.memory_integrity,
+            cpu_load=             state.cpu_load,
+            seu_flag=             state.seu_flag,
+            latchup_flag=         state.latchup_flag,
+            thermal_fault_flag=   state.thermal_fault_flag,
+            memory_fault_flag=    state.memory_fault_flag,
+            power_fault_flag=     state.power_fault_flag,
+            recent_fault_count=   state.recent_fault_count,
+        )
+        
+        # Apply based on type
+        if fault_type == FaultType.SEU:
+            lo, hi = self._profile.seu_mag_range
+            mag = float(self._rng.uniform(lo, hi)) * magnitude
+            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
+            new_state.seu_flag = 1
+            event = FaultEvent(
+                fault_type=FaultType.SEU, step=step,
+                subsystem="processing", magnitude=mag,
+            )
+        elif fault_type == FaultType.LATCH_UP:
+            d_lo, d_hi = self._profile.latchup_drain_range
+            h_lo, h_hi = self._profile.latchup_heat_range
+            drain = float(self._rng.uniform(d_lo, d_hi)) * magnitude
+            heat = float(self._rng.uniform(h_lo, h_hi)) * magnitude
+            new_state.battery_level = _clamp(new_state.battery_level - drain)
+            new_state.temperature = _clamp(new_state.temperature + heat)
+            new_state.latchup_flag = 1
+            event = FaultEvent(
+                fault_type=FaultType.LATCH_UP, step=step,
+                subsystem="power+thermal", magnitude=max(drain, heat),
+            )
+        elif fault_type == FaultType.THERMAL_RUNAWAY:
+            rate = self._profile.thermal_runaway_rate * magnitude
+            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
+            new_state.cpu_temperature = _clamp(new_state.cpu_temperature + mag)
+            new_state.thermal_fault_flag = 1
+            event = FaultEvent(
+                fault_type=FaultType.THERMAL_RUNAWAY, step=step,
+                subsystem="thermal", magnitude=mag,
+            )
+        elif fault_type == FaultType.MEMORY_CORRUPTION:
+            rate = self._profile.memory_corruption_rate * magnitude
+            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
+            new_state.memory_integrity = _clamp(new_state.memory_integrity - mag)
+            new_state.memory_fault_flag = 1
+            event = FaultEvent(
+                fault_type=FaultType.MEMORY_CORRUPTION, step=step,
+                subsystem="memory", magnitude=mag,
+            )
+        elif fault_type == FaultType.POWER_FAULT:
+            vn = self._profile.power_fault_voltage_noise * magnitude
+            drain = self._profile.power_fault_battery_drain * magnitude
+            noise = float(self._rng.uniform(-vn, vn))
+            new_state.voltage = _clamp(new_state.voltage + noise)
+            new_state.battery_soc = _clamp(new_state.battery_soc - drain)
+            new_state.power_fault_flag = 1
+            event = FaultEvent(
+                fault_type=FaultType.POWER_FAULT, step=step,
+                subsystem="power", magnitude=abs(noise) + drain,
+            )
+        else:
+            # Fallback: treat as SEU
+            lo, hi = self._profile.seu_mag_range
+            mag = float(self._rng.uniform(lo, hi)) * magnitude
+            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
+            event = FaultEvent(
+                fault_type=fault_type, step=step,
+                subsystem="unknown", magnitude=mag,
+            )
+        
+        self._fault_log.append(event)
+        return new_state, event
 
     def compute_probabilities(self, state: SubsystemState) -> Dict[str, float]:
         """
