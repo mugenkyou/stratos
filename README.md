@@ -331,3 +331,4 @@ Tests cover: physics correctness, fault injection, action mechanics, gym API com
 | 7 | Causal-Constrained RL | Next |
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete technical reference.
+# STRATOS--final
