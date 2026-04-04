@@ -1,18 +1,22 @@
 /**
  * Telemetry UI updates
+ * Based on actual dataset columns from telemetry_causal_rl.csv:
+ * - obs_voltage, obs_current_draw, obs_battery_soc
+ * - obs_cpu_temperature, obs_power_temperature
+ * - obs_memory_integrity, obs_cpu_load
  */
 
 import { SatelliteState } from '../satellite/Satellite';
 
+// Only include telemetry values that exist in the actual dataset
 const TELEMETRY_CONFIG = [
-    { key: 'battery_soc', label: 'Battery SOC', unit: '%', mult: 100 },
-    { key: 'cpu_temperature', label: 'CPU Temperature', unit: '°C', mult: 100, warn: 0.7, danger: 0.85 },
-    { key: 'power_temperature', label: 'Power Temperature', unit: '°C', mult: 100, warn: 0.7, danger: 0.85 },
-    { key: 'cpu_load', label: 'CPU Load', unit: '%', mult: 100, warn: 0.8, danger: 0.95 },
-    { key: 'current_draw', label: 'Current Draw', unit: 'A', mult: 10 },
-    { key: 'memory_integrity', label: 'Memory Integrity', unit: '%', mult: 100, warn: 0.5, danger: 0.3 },
-    { key: 'signal_stability', label: 'Signal Stability', unit: '%', mult: 100, warn: 0.5, danger: 0.3 },
-    { key: 'voltage', label: 'Voltage', unit: 'V', mult: 28 },
+    { key: 'battery_soc', label: 'Battery SOC', unit: '%', mult: 100, warn: 0.3, danger: 0.15, icon: '🔋' },
+    { key: 'voltage', label: 'Voltage', unit: 'V', mult: 28, warn: 0.7, danger: 0.5, icon: '⚡' },
+    { key: 'current_draw', label: 'Current Draw', unit: 'A', mult: 10, warn: 0.8, danger: 0.95, icon: '📊' },
+    { key: 'cpu_temperature', label: 'CPU Temp', unit: '°C', mult: 100, warn: 0.7, danger: 0.85, icon: '🌡️' },
+    { key: 'power_temperature', label: 'Power Temp', unit: '°C', mult: 100, warn: 0.7, danger: 0.85, icon: '🔥' },
+    { key: 'cpu_load', label: 'CPU Load', unit: '%', mult: 100, warn: 0.8, danger: 0.95, icon: '💻' },
+    { key: 'memory_integrity', label: 'Memory Integrity', unit: '%', mult: 100, warn: 0.5, danger: 0.15, icon: '💾' },
 ];
 
 let initialized = false;
@@ -25,7 +29,7 @@ function initTelemetryRows() {
         const row = document.createElement('div');
         row.className = 'telemetry-row';
         row.innerHTML = `
-            <span class="telemetry-label">${config.label}</span>
+            <span class="telemetry-label">${config.icon} ${config.label}</span>
             <span class="telemetry-value" id="val-${config.key}">--</span>
             <div class="telemetry-bar">
                 <div class="telemetry-bar-fill" id="bar-${config.key}"></div>
@@ -52,16 +56,22 @@ export function updateTelemetryUI(telemetry: Record<string, number>): void {
         }
         
         if (barEl) {
-            barEl.style.width = `${value * 100}%`;
+            barEl.style.width = `${Math.min(value * 100, 100)}%`;
             barEl.className = 'telemetry-bar-fill';
             
+            // Apply warning/danger classes based on thresholds
             if (config.danger !== undefined && config.warn !== undefined) {
-                if (config.key.includes('integrity') || config.key.includes('stability') || config.key.includes('battery')) {
-                    // Lower is worse
+                // Check if this is a "lower is worse" metric
+                const lowerIsWorse = config.key.includes('integrity') || 
+                                     config.key.includes('battery') || 
+                                     config.key.includes('voltage');
+                
+                if (lowerIsWorse) {
+                    // Lower value = more danger (battery, memory, voltage)
                     if (value < config.danger) barEl.classList.add('danger');
                     else if (value < config.warn) barEl.classList.add('warning');
                 } else {
-                    // Higher is worse
+                    // Higher value = more danger (temp, load, current)
                     if (value > config.danger) barEl.classList.add('danger');
                     else if (value > config.warn) barEl.classList.add('warning');
                 }

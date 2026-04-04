@@ -22,10 +22,32 @@ import uvicorn
 import numpy as np
 
 # Import STRATOS components
-from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES
+from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
 from stratos.environment.gym_env import StratosGymEnv
 from stratos.environment.actions import ActionType
 from stratos.environment.state_model import OBS_KEYS
+
+# Create a "NO RANDOM FAULTS" profile - faults ONLY through manual injection
+NO_RANDOM_FAULTS_PROFILE = RadiationProfile(
+    radiation_intensity=0.0,  # No radiation
+    p_seu=0.0,                # Zero SEU probability
+    p_latchup=0.0,            # Zero latchup probability
+    p_telemetry=0.0,          # Zero telemetry noise
+    seu_mag_range=(0.0, 0.0),
+    latchup_drain_range=(0.0, 0.0),
+    latchup_heat_range=(0.0, 0.0),
+    telemetry_noise_max=0.0,
+    base_seu_rate=0.0,        # Zero base rates
+    base_latchup_rate=0.0,
+    base_thermal_rate=0.0,
+    base_memory_rate=0.0,
+    base_power_rate=0.0,
+    thermal_runaway_rate=0.0,
+    memory_corruption_rate=0.0,
+    power_fault_voltage_noise=0.0,
+    power_fault_battery_drain=0.0,
+    seed=None,
+)
 
 # Try to load the Causal RL policy
 try:
@@ -64,12 +86,26 @@ class SimulationManager:
         self.total_reward = 0
         self.running = True  # Start running immediately
         self.speed = 4.0     # Default to 4x speed for faster simulation
-        self.radiation_profile = "medium"
+        self.radiation_profile = "none"  # NO random faults by default
+        self._fault_hold_steps = 0  # Steps to hold before allowing recovery
         
-    def reset(self, profile: str = "medium"):
-        """Reset the environment."""
+    def reset(self, profile: str = "none"):
+        """Reset the environment.
+        
+        profile options:
+        - "none": NO random faults (only manual injection) - DEFAULT
+        - "low", "medium", "high", "storm": Increasing random fault rates
+        """
         self.radiation_profile = profile
-        fault_injector = FaultInjector(INTENSITY_PROFILES[profile])
+        
+        # Use NO_RANDOM_FAULTS_PROFILE by default - faults only via manual injection
+        if profile == "none":
+            fault_injector = FaultInjector(NO_RANDOM_FAULTS_PROFILE)
+            print("✓ Using NO RANDOM FAULTS mode - faults only via manual injection")
+        else:
+            fault_injector = FaultInjector(INTENSITY_PROFILES.get(profile, INTENSITY_PROFILES["medium"]))
+            print(f"⚠ Using {profile} radiation profile - random faults enabled")
+        
         self.env = StratosGymEnv(
             fault_injector=fault_injector,
             reward_version="v2",
@@ -84,10 +120,15 @@ class SimulationManager:
         if self.env is None:
             self.reset()
         
+        # During fault hold period, force NO_ACTION so fault is visible
+        if self._fault_hold_steps > 0:
+            self._fault_hold_steps -= 1
+            action = 0  # Force NO_ACTION during hold
+            decision_info = {"reason": "fault_visible"}
         # Get action from Causal RL policy if no override
-        if action is None:
+        elif action is None:
             if causal_policy is not None:
-                core_state = self.env.env.state if hasattr(self.env, 'env') else None
+                core_state = self.env.core.state if hasattr(self.env, 'core') else None
                 action, decision_info = causal_policy.select_action(self.obs, core_state)
             else:
                 # Heuristic fallback
@@ -110,8 +151,8 @@ class SimulationManager:
         state["terminated"] = terminated
         state["truncated"] = truncated
         
-        if terminated and not truncated:
-            # Episode ended - satellite failed
+        if terminated or truncated:
+            # Episode ended - either satellite failed (terminated) or max steps reached (truncated)
             self.episode += 1
             self.reset(self.radiation_profile)
         
@@ -151,6 +192,11 @@ class SimulationManager:
             "memory": bool(self.obs[10] > 0.5),
             "power": bool(self.obs[11] > 0.5),
         }
+        
+        # Debug: print when faults are active
+        active_faults = [k for k,v in faults.items() if v]
+        if active_faults or telemetry['memory_integrity'] < 0.5:
+            print(f"[_get_state] mem_integrity={telemetry['memory_integrity']:.3f}, faults={active_faults}")
         
         # Debug: print actual values every 100 steps
         if self.step_count % 100 == 0:
@@ -206,72 +252,97 @@ class SimulationManager:
     def inject_fault(self, fault_type: str):
         """Manually inject a fault by modifying the environment's internal state.
         
-        IMPORTANT: STRATOS recalculates fault flags each step based on thresholds:
-        - thermal_fault_flag: temperature > 0.90
-        - memory_fault_flag: memory_integrity < 0.15
-        - power_fault_flag: battery_level < 0.10
-        - seu_flag/latchup_flag: Only from FaultInjector events
-        
-        So we must damage values PAST these thresholds to make flags persist.
+        Based on DAG causal relationships:
+        - SEU: memory_integrity ↓, cpu_health ↓ (radiation bit-flip)
+        - LATCH_UP: current_draw ↑↑, power_temperature ↑, cpu_load ↑, battery drains
+        - THERMAL: cpu_temperature ↑↑, power_temperature ↑, cpu_load stressed
+        - MEMORY: memory_integrity ↓↓, signal_stability ↓
+        - POWER: voltage ↓↓, battery_soc ↓↓, current_draw unstable (SHUTDOWN)
         """
         if self.env is None or self.obs is None:
             return
         
         # Access the internal STRATOS environment
-        core_env = self.env.env if hasattr(self.env, 'env') else None
+        core_env = self.env.core if hasattr(self.env, 'core') else None
         if core_env is None:
             print(f"Warning: Cannot access core env for fault injection")
             return
+        
+        # Pause briefly so the fault is visible before recovery
+        self._fault_hold_steps = 3  # Hold fault for a few steps before allowing recovery
         
         # Modify state to EXCEED thresholds so flags persist after step()
         fault_type_upper = fault_type.upper()
         state = core_env._state
         
+        print(f"\n{'='*50}")
+        print(f"INJECTING {fault_type_upper} FAULT")
+        print(f"Before: cpu_temp={state.cpu_temperature:.2f}, pwr_temp={state.power_temperature:.2f}, "
+              f"battery={state.battery_soc:.2f}, voltage={state.voltage:.2f}")
+        
         if fault_type_upper == "SEU":
-            # SEU damages memory - drop below 0.15 threshold
+            # SEU (Single Event Upset) - radiation causes bit flips
             state.seu_flag = 1
-            state.memory_integrity = 0.12  # Below 0.15 threshold → memory_fault persists
-            print(f"  SEU: memory_integrity = {state.memory_integrity:.2f} (below 0.15 threshold)")
+            state.memory_integrity = 0.08  # Well below 0.15 threshold
+            state.cpu_health = max(0.25, state.cpu_health - 0.30)
+            state.cpu_load = min(0.90, state.cpu_load + 0.25)
+            state.cpu_temperature = min(0.85, state.cpu_temperature + 0.20)
             
         elif fault_type_upper == "LATCH_UP":
-            # Latch-up causes high current and heat
+            # Latch-up causes parasitic current path
             state.latchup_flag = 1
+            state.current_draw = 0.98  # Massive current spike
             state.cpu_load = 0.95
-            state.current_draw = 0.90
-            state.temperature = 0.92  # Above 0.90 threshold → thermal_fault persists
-            state.cpu_temperature = 0.92
-            print(f"  LATCH_UP: temperature = {state.temperature:.2f} (above 0.90 threshold)")
+            state.power_temperature = 0.92  # Above 0.90 threshold
+            state.cpu_temperature = 0.88
+            state.battery_soc = max(0.12, state.battery_soc - 0.25)
+            state.battery_level = state.battery_soc
+            state.voltage = max(0.60, state.voltage - 0.15)
             
         elif fault_type_upper == "THERMAL":
-            # Thermal runaway - exceed temperature threshold
+            # Thermal runaway - heat cascades through system
             state.thermal_fault_flag = 1
-            state.temperature = 0.95  # Above 0.90 threshold
-            state.cpu_temperature = 0.95
-            state.power_temperature = 0.90
-            print(f"  THERMAL: temperature = {state.temperature:.2f} (above 0.90 threshold)")
+            state.cpu_temperature = 0.96  # Well above 0.90 threshold
+            state.power_temperature = 0.94
+            state.cpu_load = min(0.92, state.cpu_load + 0.25)
+            state.voltage = max(0.65, state.voltage - 0.12)
+            state.current_draw = min(0.90, state.current_draw + 0.20)
             
         elif fault_type_upper == "MEMORY":
-            # Memory corruption - drop below threshold
+            # Memory corruption - severe data loss
+            # Set SEU flag since physics engine damages memory based on seu_flag
+            state.seu_flag = 1
             state.memory_fault_flag = 1
-            state.memory_integrity = 0.08  # Below 0.15 threshold
-            print(f"  MEMORY: memory_integrity = {state.memory_integrity:.2f} (below 0.15 threshold)")
+            state.memory_integrity = 0.03  # Severe corruption
+            state.cpu_health = max(0.35, state.cpu_health - 0.25)
+            state.communication_health = max(0.40, state.communication_health - 0.20)
+            state.cpu_load = min(0.90, state.cpu_load + 0.20)
+            state.cpu_temperature = min(0.80, state.cpu_temperature + 0.15)
             
         elif fault_type_upper == "POWER":
-            # Power fault - drain battery below critical
+            # POWER FAULT - Complete system failure cascade
             state.power_fault_flag = 1
-            state.battery_level = 0.08  # Below 0.10 threshold
-            state.battery_soc = 0.08
-            state.voltage = 0.50
-            print(f"  POWER: battery_level = {state.battery_level:.2f} (below 0.10 threshold)")
+            state.battery_level = 0.03
+            state.battery_soc = 0.03
+            state.voltage = 0.25  # Severe voltage collapse
+            state.current_draw = 0.08  # System shutting down
+            state.cpu_load = 0.05
+            state.cpu_temperature = max(0.15, state.cpu_temperature - 0.20)
+            state.power_temperature = max(0.20, state.power_temperature - 0.15)
+            state.memory_integrity = max(0.25, state.memory_integrity - 0.25)
+            state.communication_health = 0.15
+        
+        print(f"After:  cpu_temp={state.cpu_temperature:.2f}, pwr_temp={state.power_temperature:.2f}, "
+              f"battery={state.battery_soc:.2f}, voltage={state.voltage:.2f}, mem={state.memory_integrity:.2f}")
         
         # Update observation array from new state
         obs_dict = core_env._get_observation(state)
         self.obs = np.array([obs_dict[k] for k in OBS_KEYS], dtype=np.float32)
         
-        # Log the observation flags
-        print(f"✓ Injected {fault_type} fault")
-        print(f"  Obs flags: seu={self.obs[7]:.0f} latch={self.obs[8]:.0f} "
+        print(f"✓ Injected {fault_type} - Obs: mem_integrity={self.obs[5]:.3f}")
+        print(f"  Flags: seu={self.obs[7]:.0f} latch={self.obs[8]:.0f} "
               f"therm={self.obs[9]:.0f} mem={self.obs[10]:.0f} pwr={self.obs[11]:.0f}")
+        print(f"{'='*50}\n")
 
 
 # Global simulation manager
@@ -306,7 +377,8 @@ async def websocket_endpoint(websocket: WebSocket):
                 
                 # Handle commands
                 if data.get("action") == "reset":
-                    state = sim.reset(data.get("profile", "medium"))
+                    profile = data.get("profile", "none")  # Default to NO random faults
+                    state = sim.reset(profile)
                     await websocket.send_json(state)
                 elif data.get("action") == "inject_fault":
                     fault_type = data.get("fault_type", "SEU")

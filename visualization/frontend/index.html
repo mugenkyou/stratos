@@ -314,11 +314,123 @@
       font-weight: bold;
     }
     
+    /* Causal RL Chart Panel */
+    #chart-panel {
+      position: fixed;
+      bottom: 240px;
+      left: 20px;
+      background: rgba(0, 30, 60, 0.9);
+      border: 1px solid rgba(0, 200, 255, 0.4);
+      border-radius: 12px;
+      padding: 15px;
+      color: #fff;
+      width: 420px;
+      backdrop-filter: blur(10px);
+      z-index: 1000;
+    }
+    
+    #chart-panel h2 {
+      font-size: 13px;
+      color: #0cf;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    #fault-chart {
+      width: 100%;
+      height: 120px;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 8px;
+      position: relative;
+      overflow: hidden;
+    }
+    
+    #chart-canvas {
+      width: 100%;
+      height: 100%;
+    }
+    
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 10px;
+    }
+    
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+    
+    .legend-dot.fault { background: #ff4444; }
+    .legend-dot.recovery { background: #44ff88; }
+    .legend-dot.reward { background: #ffaa00; }
+    
+    /* Profile Selector */
+    #profile-panel {
+      position: fixed;
+      top: 80px;
+      right: 240px;
+      background: rgba(30, 20, 50, 0.9);
+      border: 1px solid rgba(180, 100, 255, 0.4);
+      border-radius: 10px;
+      padding: 12px 15px;
+      color: #fff;
+      backdrop-filter: blur(10px);
+      z-index: 1000;
+    }
+    
+    #profile-panel label {
+      font-size: 11px;
+      color: #c8f;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      display: block;
+      margin-bottom: 6px;
+    }
+    
+    #profile-select {
+      background: rgba(0, 0, 0, 0.5);
+      border: 2px solid rgba(180, 100, 255, 0.5);
+      border-radius: 6px;
+      color: #fff;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-family: 'Consolas', monospace;
+      cursor: pointer;
+      min-width: 140px;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+    
+    #profile-select:hover {
+      border-color: #c8f;
+      box-shadow: 0 0 10px rgba(180, 100, 255, 0.3);
+    }
+    
+    #profile-select option {
+      background: #1a1030;
+      color: #fff;
+      padding: 5px;
+    }
+    
     /* Controls */
     #controls {
       position: fixed;
       top: 20px;
-      right: 20px;
+      right: 240px;
       display: flex;
       flex-direction: row;
       gap: 10px;
@@ -468,6 +580,31 @@
       <span>Faults Recovered</span>
       <span class="stat-value" id="stat-recovered">0</span>
     </div>
+  </div>
+  
+  <!-- Causal RL Chart Panel -->
+  <div id="chart-panel">
+    <h2>📈 Causal RL Fault Recovery</h2>
+    <div id="fault-chart">
+      <canvas id="chart-canvas"></canvas>
+    </div>
+    <div class="chart-legend">
+      <div class="legend-item"><div class="legend-dot fault"></div><span>Fault Injected</span></div>
+      <div class="legend-item"><div class="legend-dot recovery"></div><span>Recovery Action</span></div>
+      <div class="legend-item"><div class="legend-dot reward"></div><span>Reward</span></div>
+    </div>
+  </div>
+  
+  <!-- Radiation Profile Selector -->
+  <div id="profile-panel">
+    <label>🌌 Radiation Profile</label>
+    <select id="profile-select">
+      <option value="none" selected>None (Manual Only)</option>
+      <option value="low">Low Radiation</option>
+      <option value="medium">Medium Radiation</option>
+      <option value="high">High Radiation</option>
+      <option value="storm">Solar Storm</option>
+    </select>
   </div>
   
   <!-- Controls -->
