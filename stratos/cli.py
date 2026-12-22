@@ -111,12 +111,16 @@ def _plugins(args) -> int:
 
 
 def _serve(args) -> int:
-    from stratos.server.dashboard import main
+    try:
+        from stratos.server.dashboard import main
+    except ImportError:
+        print('stratos: the server needs: pip install "stratos-fdir[lab]"', file=sys.stderr)
+        return 2
     main(args.rest)
     return 0
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stratos", description="Satellite fault recovery experiments")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -180,13 +184,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     add("controllers", _controllers, "list controllers")
     add("plugins", _plugins, "list installed plugins and whether they loaded")
-    p = add("serve", _serve, "start the dashboard; see `stratos serve -- --help`")
+    p = add("serve", _serve, "start STRATOS Lab and the live view; see `stratos serve -- --help`")
     p.add_argument("rest", nargs=argparse.REMAINDER)
+    return parser
 
+
+def main(argv: Optional[List[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["serve"]:    # its options belong to the dashboard's own parser
         return _serve(argparse.Namespace(rest=[a for a in argv[1:] if a != "--"]))
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
     from stratos.contracts import ContractError
     from stratos.store import StoreError
     try:
