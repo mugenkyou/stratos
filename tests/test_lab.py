@@ -1,6 +1,8 @@
 """STRATOS Lab API: the whole workflow, limits, and what a browser may not do."""
 
 import json
+import subprocess
+import sys
 import time
 
 import pytest
@@ -133,23 +135,40 @@ def test_read_only_server_starts_nothing(tmp_path):
 def test_a_controller_that_hangs_is_stopped(tmp_path, monkeypatch):
     """The run is a separate process, so the server can end it."""
     plugin = tmp_path / "hang_plugin.py"
-    plugin.write_text("import time, stratos as st\nSTRATOS_CONTRACT = 'obs_v1/action_v1'\n"
+    hanging = tmp_path / "hanging"
+    plugin.write_text("import pathlib, time, stratos as st\nSTRATOS_CONTRACT = 'obs_v1/action_v1'\n"
                       "@st.register_controller('hang')\nclass Hang(st.Controller):\n"
-                      "    def act(self, obs, info):\n        time.sleep(600)\n", encoding="utf-8")
+                      f"    def act(self, obs, info):\n        pathlib.Path({str(hanging)!r}).touch()\n"
+                      "        time.sleep(600)\n", encoding="utf-8")
     from stratos import plugins
     from stratos.controllers.base import _REGISTRY
     monkeypatch.setenv(plugins.VARIABLE, "")
     try:
         plugins.add_plugin_file(plugin)
         with TestClient(create_app(["hang", "no_action"], tmp_path / "runs",
-                                   limits=Limits(workers=1, run_seconds=6))) as c:
+                                   limits=(limits := Limits(workers=1)))) as c:
             c.app.state.sandbox.running = False
             run_id = c.post("/api/runs", json={**EXPERIMENT, "controllers": ["hang"]}).json()["run_id"]
-            assert wait(c, run_id)["status"] == "failed"
+            end = time.monotonic() + 60
+            while not hanging.exists() and time.monotonic() < end:
+                time.sleep(0.1)
+            object.__setattr__(limits, "run_seconds", 0)    # now it is late, however slowly it started
+            status = wait(c, run_id)
+            assert status["status"] == "failed" and "time limit" in status["error"]
             assert c.get("/api/status").status_code == 200
     finally:
         _REGISTRY.pop("hang", None)
         plugins._loaded.pop(plugin.name, None)
+
+
+def test_a_run_that_hangs_before_it_creates_its_folder_is_stopped(tmp_path, monkeypatch):
+    real = subprocess.Popen
+    monkeypatch.setattr("stratos.server.lab.subprocess.Popen", lambda command, **kw: real(
+        [sys.executable, "-c", "import time; time.sleep(600)"] if "stratos" in command else command, **kw))
+    with TestClient(create_app(["no_action", "heuristic"], tmp_path, limits=Limits(run_seconds=0.1, workers=1))) as c:
+        c.app.state.sandbox.running = False
+        run_id = c.post("/api/runs", json=EXPERIMENT).json()["run_id"]
+        assert wait(c, run_id)["status"] == "failed"
 
 
 def test_options_describe_the_form(client):

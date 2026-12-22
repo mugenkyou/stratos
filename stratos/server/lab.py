@@ -151,15 +151,17 @@ class Jobs:
                     [sys.executable, "-m", "stratos", "run", str(path), "--out", str(self.runs),
                      "--run-id", job.run_id],
                     stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-                deadline = time.monotonic() + self.limits.run_seconds
-                asked = None
+                started = time.monotonic()
+                asked, told = None, False
                 while job.process.poll() is None:
-                    late = time.monotonic() > deadline
-                    if (job.stop.is_set() or late) and folder.exists():
+                    late = time.monotonic() - started > self.limits.run_seconds
+                    if job.stop.is_set() or late:
                         if asked is None:
-                            cancel(folder)
                             asked = time.monotonic()
                             job.error = "The time limit was reached." if late else None
+                        if not told and folder.exists():
+                            cancel(folder)
+                            told = True
                     if asked is not None and time.monotonic() - asked > 10:
                         _kill(job.process)    # a controller that never returns
                     time.sleep(0.1)
@@ -173,7 +175,7 @@ class Jobs:
             job.status = "cancelled" if job.stop.is_set() else "failed"
         if job.status == "failed":
             lines = [x for x in output.splitlines() if x.startswith("stratos: ")]
-            job.error = lines[-1][len("stratos: "):][:500] if lines else "The run stopped unexpectedly."
+            job.error = lines[-1][len("stratos: "):][:500] if lines else job.error or "The run stopped unexpectedly."
 
 
 def _kill(process: subprocess.Popen) -> None:
