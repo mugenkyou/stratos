@@ -19,7 +19,11 @@ from stratos import __version__
 from stratos.contracts import ACTION_CONTRACT, OBS_V1
 from stratos.environment.diagnosis import DEFAULT_DIAGNOSIS_NOISE
 from stratos.environment.fault_injection import (
-    DEFAULT_PROFILE_SET, PROFILE_SETS, STATE_FAULTS, FaultType, fault_named,
+    DEFAULT_PROFILE_SET,
+    PROFILE_SETS,
+    STATE_FAULTS,
+    FaultType,
+    fault_named,
 )
 from stratos.environment.state_model import PhysicsConfig, resolve_physics
 from stratos.rewards import resolve_version
@@ -263,7 +267,7 @@ class Manifest(_Model):
         return cls(**data)
 
 
-DEFAULT_METRICS = (
+DEFAULT_METRICS: Tuple[str, ...] = (
     "recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
     "diagnoses", "unnecessary_diagnoses", "decision_latency_ms", "total_reward",
 )

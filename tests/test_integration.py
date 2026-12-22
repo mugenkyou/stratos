@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 from stratos.contracts import (
-    ACTION_NAMES, OBS_V1, PRIVILEGED_V1, CheckpointSpec, ContractError, InvalidActionError,
+    ACTION_NAMES,
+    OBS_V1,
+    PRIVILEGED_V1,
+    CheckpointSpec,
+    ContractError,
+    InvalidActionError,
 )
 from stratos.controllers import make_controller
 from stratos.controllers.llm import MockBackend
@@ -146,6 +151,7 @@ def test_gym_and_openenv_agree(reward):
 def test_openenv_server_and_client():
     pytest.importorskip("openenv")
     import uvicorn
+
     from stratos.interface.client import StratosEnvClient
     from stratos.interface.models import StratosAction
     from stratos.server.app import app

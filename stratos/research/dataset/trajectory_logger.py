@@ -35,10 +35,11 @@ from typing import List, Optional
 import numpy as np
 import pandas as pd
 
-from stratos.environment.state_model import SubsystemState
-from stratos.environment.fault_injection import FaultEvent
+from stratos.contracts import PRIVILEGED_V1, ObservationContract
 from stratos.environment.actions import ActionType
-from stratos.contracts import ACTION_NAMES, PRIVILEGED_V1, ObservationContract
+from stratos.environment.fault_injection import FaultEvent
+from stratos.environment.state_model import SubsystemState
+
 from .experiment_metadata import ExperimentMetadata
 
 # Bump when a column is added, removed or changes meaning.
@@ -188,7 +189,7 @@ class TrajectoryLogger:
             raise ImportError(
                 "pyarrow is required for Parquet export. "
                 "Install it with: pip install pyarrow"
-            )
+            ) from None
         os.makedirs(os.path.dirname(path) if os.path.dirname(path) else ".", exist_ok=True)
         self.to_dataframe().to_parquet(path, index=False)
 

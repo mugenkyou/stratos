@@ -90,7 +90,7 @@ class TransformersBackend:
         self._torch, self._max_new_tokens = torch, max_new_tokens
         cuda = torch.cuda.is_available()
         self._tokenizer = AutoTokenizer.from_pretrained(adapter or model)
-        self._model = AutoModelForCausalLM.from_pretrained(
+        self._model: Any = AutoModelForCausalLM.from_pretrained(
             model, torch_dtype=torch.float16 if cuda else torch.float32,
             device_map="auto" if cuda else None)
         if adapter:

@@ -30,6 +30,7 @@ import json
 import os
 import sys
 import time
+
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -43,7 +44,6 @@ from stratos.controllers.causal import CausalPrivileged, CausalSensor
 from stratos.environment import FaultInjector, StratosGymEnv
 from stratos.environment.fault_injection import get_profile
 from stratos.environment.state_model import OBS_KEYS, PHYSICS_PRESETS
-
 
 PHASES = [
     {"index": 1, "name": "LOW",    "profile": "low",    "description": "Rare faults",              "telemetry_steps": 20_000, "eval_episodes": 50,  "max_steps": 1000},
@@ -227,12 +227,12 @@ def run_phase(phase: dict, seed: int) -> dict:
 
 def main():
     print(f"\n{'='*62}")
-    print(f"  STRATOS — Pure Causal RL  |  4-Phase Curriculum")
+    print("  STRATOS — Pure Causal RL  |  4-Phase Curriculum")
     print(f"{'='*62}")
-    print(f"  Algorithm    : SCM + Do-Calculus (linear SCM)")
-    print(f"  No neural net. No gradient. No trial and error.")
-    print(f"  Physics ceiling : ~1285 steps (battery drain = 0.0007/step)")
-    print(f"  Target       : 1000 steps survival in all 4 phases")
+    print("  Algorithm    : SCM + Do-Calculus (linear SCM)")
+    print("  No neural net. No gradient. No trial and error.")
+    print("  Physics ceiling : ~1285 steps (battery drain = 0.0007/step)")
+    print("  Target       : 1000 steps survival in all 4 phases")
     print(f"  Seed         : {args.seed}")
     print(f"  Output dir   : {args.out_dir}/")
 
@@ -245,7 +245,7 @@ def main():
         summaries.append(summary)
 
     print(f"\n{'='*62}")
-    print(f"  CURRICULUM COMPLETE")
+    print("  CURRICULUM COMPLETE")
     print(f"{'='*62}")
     print(f"  {'Ph':<4} {'Profile':<8} {'Survival':>10} {'Max':>6} "
           f"{'Full%':>7} {'Reward':>9} {'CF_Acc':>8} {'Time':>7}")

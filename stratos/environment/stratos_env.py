@@ -11,27 +11,32 @@ from __future__ import annotations
 
 import collections
 from dataclasses import replace
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
-from .state_model import (
-    PhysicsConfig,
-    SubsystemState,
-    StateBounds,
-    StateTransition,
-    check_failure,
-    _clamp,
-    OBS_KEYS,
-    OBS_DIM,
-    resolve_physics,
-)
 from ..contracts import validate_action
+from .actions import ActionEffect, ActionProcessor, ActionType
+from .custom_faults import Fault
 from .diagnosis import DEFAULT_DIAGNOSIS_NOISE, build_report
 from .fault_injection import (
-    DIAGNOSIS_STREAM, PHYSICS_STREAM, FaultInjector, FaultEvent, FaultType,
+    DIAGNOSIS_STREAM,
+    PHYSICS_STREAM,
+    FaultEvent,
+    FaultInjector,
+    FaultType,
 )
-from .actions import ActionType, ActionProcessor, ActionEffect
+from .state_model import (
+    OBS_DIM,
+    OBS_KEYS,
+    PhysicsConfig,
+    StateBounds,
+    StateTransition,
+    SubsystemState,
+    _clamp,
+    check_failure,
+    resolve_physics,
+)
 
 __all__ = ["StratosEnv", "OBS_KEYS", "OBS_DIM"]
 
@@ -230,7 +235,7 @@ class StratosEnv:
         if fault_event is not None:
             fired.add(fault_event.fault_type)
         # A custom fault raises the flag of the built-in fault it looks like.
-        fired |= {FaultType(f.looks_like) for f in fired if getattr(f, "looks_like", None)}
+        fired |= {FaultType(f.looks_like) for f in fired if isinstance(f, Fault) and f.looks_like}
         seu_flag     = int(FaultType.SEU in fired)
         latchup_flag = int(FaultType.LATCH_UP in fired)
         thermal_inj  = int(FaultType.THERMAL_RUNAWAY in fired)

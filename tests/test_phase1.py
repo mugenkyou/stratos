@@ -10,8 +10,7 @@ Validates the three core requirements:
 
 import pytest
 
-from stratos.environment import StratosEnv, SubsystemState, StateBounds
-
+from stratos.environment import StateBounds, StratosEnv, SubsystemState
 
 # ---------------------------------------------------------------------------
 # 1. Long-run stability

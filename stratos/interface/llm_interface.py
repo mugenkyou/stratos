@@ -12,6 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple
 
 from stratos.contracts import ACTION_NAMES, OBS_V1
+
 if TYPE_CHECKING:
     from stratos.interface.models import StratosAction
 
@@ -325,7 +326,7 @@ def parse_command(text: str) -> Optional[str]:
 def parse_action(text: Any) -> StratosAction:
     """Command found in free text, or no_action when there is none."""
     command = parse_command(text) if isinstance(text, str) else None
-    from stratos.interface.models import StratosAction    # OpenEnv is optional and slow to import
+    from stratos.interface.models import StratosAction  # OpenEnv is optional and slow to import
     return StratosAction(command=command or "no_action")
 
 

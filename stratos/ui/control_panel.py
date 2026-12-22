@@ -242,7 +242,7 @@ def _make_env(profile: str, seed: int, reward_version: str = "v2", max_steps: in
 
 
 def _policy_map(seed: int):
-    from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
+    from stratos.research.policies import heuristic_policy, make_random_policy, no_action_policy
     return {
         "no_action": no_action_policy,
         "random":    make_random_policy(seed),
@@ -596,8 +596,9 @@ elif page == "Causal RL":
 
                 with st.spinner("Loading causal policy and running evaluation..."):
                     try:
-                        from stratos.causal.scm import PureCausalPolicy
                         import numpy as np
+
+                        from stratos.causal.scm import PureCausalPolicy
 
                         policy = PureCausalPolicy.load(model_path)
 
@@ -680,6 +681,7 @@ elif page == "Causal RL":
 
                 try:
                     import pickle
+
                     import networkx as nx
 
                     with open(dag_path, "rb") as f:
@@ -694,7 +696,7 @@ elif page == "Causal RL":
                         dag = data
 
                     # Node names
-                    from stratos.causal.dag_discovery import NODE_NAMES, FAULT_NODES
+                    from stratos.causal.dag_discovery import FAULT_NODES, NODE_NAMES
 
                     st.markdown("### Graph Statistics")
                     gc1, gc2, gc3 = st.columns(3)
@@ -778,6 +780,7 @@ elif page == "Causal RL":
 
                 try:
                     import pickle
+
                     from stratos.causal.dag_discovery import NODE_NAMES
 
                     with open(policy_path, "rb") as f:
@@ -874,6 +877,7 @@ elif page == "Policy Comparison":
 
     if do_cmp:
         import pandas as pd
+
         from stratos.research.experiments import ExperimentRunner
         with st.spinner("Running no_action / random / heuristic..."):
             env = _make_env(c_prof, int(c_seed), c_rv)
@@ -1238,7 +1242,7 @@ elif page == "Action Distribution":
                 labels = {}
                 for idx in action_counts.index:
                     try:    labels[idx] = ActionType(int(idx)).name
-                    except: labels[idx] = str(idx)
+                    except ValueError: labels[idx] = str(idx)
 
                 chart_df = pd.DataFrame({
                     "Action":   [labels.get(i, str(i)) for i in action_counts.index],
@@ -1275,7 +1279,7 @@ elif page == "Action Distribution":
                             row = {"Policy": pol_name}
                             for idx in sc.index:
                                 try:    lbl = ActionType(int(idx)).name
-                                except: lbl = str(idx)
+                                except ValueError: lbl = str(idx)
                                 row[lbl] = f"{sc[idx]:.1%}"
                             rows.append(row)
                     if rows:

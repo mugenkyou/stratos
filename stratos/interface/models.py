@@ -28,7 +28,7 @@ class _ObservationBase(_Observation):
     truncated: bool = False
 
 
-StratosObservation = create_model(
+StratosObservation = create_model(  # type: ignore[call-overload]
     "StratosObservation",
     __base__=_ObservationBase,
     **{f.name: (float, Field(ge=f.low, le=f.high, description=f.description)) for f in OBS_V1.fields},

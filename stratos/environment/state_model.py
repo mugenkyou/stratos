@@ -23,10 +23,9 @@ Observation schema (13D, in order):
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
-
 
 # ---------------------------------------------------------------------------
 # Observation schema — single source of truth used by env, gym, logger, tests

@@ -14,24 +14,24 @@ Validates:
 """
 
 import pytest
-import numpy as np
 
-from stratos.rewards.reward_v2 import (
-    MAX_REWARD_PER_STEP, WEIGHTS,
-    compute_reward,
-    _compute_uptime,
-    _compute_fault_severity,
-    _compute_energy_usage,
-    _compute_recovery_latency,
-    _compute_action_cost,
-    W1_UPTIME, W2_FAULT_SEVERITY, W3_ENERGY_USAGE,
-    W4_RECOVERY_LATENCY, W5_ACTION_COST,
-    FAILURE_PENALTY, WEIGHTS,
-    _NOMINAL_CPU_TEMP, _NOMINAL_PWR_TEMP, _NOMINAL_BATTERY_SOC,
-)
-from stratos.environment.actions import ActionType, ACTION_COSTS
+from stratos.environment.actions import ActionType
 from stratos.environment.gym_env import StratosGymEnv
-
+from stratos.rewards.reward_v2 import (
+    _NOMINAL_BATTERY_SOC,
+    _NOMINAL_CPU_TEMP,
+    _NOMINAL_PWR_TEMP,
+    FAILURE_PENALTY,
+    MAX_REWARD_PER_STEP,
+    W5_ACTION_COST,
+    WEIGHTS,
+    _compute_action_cost,
+    _compute_energy_usage,
+    _compute_fault_severity,
+    _compute_recovery_latency,
+    _compute_uptime,
+    compute_reward,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers

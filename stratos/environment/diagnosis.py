@@ -9,7 +9,7 @@ were corrupted, go to the audit log only.
 
 from __future__ import annotations
 
-from typing import Dict, Mapping
+from typing import Any, Dict, Mapping
 
 import numpy as np
 
@@ -59,7 +59,7 @@ def build_report(
         c: _CLEAN_MASS * weights[c] / total if c in weights else rest for c in FAULT_CLASSES
     }
     delta = state.cpu_temperature - previous_cpu_temperature
-    report = {
+    report: Dict[str, Any] = {
         "subsystem": SUBSYSTEMS[fault],
         "temperature": float(state.cpu_temperature),
         "trend": TRENDS[1 + int(np.sign(delta)) * (abs(delta) > 0.005)],

@@ -47,13 +47,14 @@ RECOVERY_RULES: Dict[str, tuple] = {
 }
 
 
-def recovery_of(fault: str, step: int, truth: Mapping[str, np.ndarray],
+def recovery_of(fault: str, step: int, truth: Mapping[str, Any],
                 stable_steps: int = STABLE_STEPS) -> Dict[str, Any]:
     """
     Lifecycle of one fault event. truth[variable][t] is the true state after
     step t (t = 0 is the reset state); the fault fired during ``step``.
     """
-    ok, impact = None, 0.0
+    ok: Any = None
+    impact = 0.0
     rules = RECOVERY_RULES.get(fault) or CUSTOM_FAULTS[fault].recovery
     for variable, direction, limit, tolerance in rules:
         values = np.asarray(truth[variable], dtype=float)

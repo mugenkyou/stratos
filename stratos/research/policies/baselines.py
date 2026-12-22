@@ -28,8 +28,8 @@ Phase 5 Observation vector layout (13D — index -> channel):
 from __future__ import annotations
 
 import numpy as np
-from stratos.environment.actions import ActionType
 
+from stratos.environment.actions import ActionType
 
 # ---------------------------------------------------------------------------
 # Baseline 1: No-action (pure survival baseline)

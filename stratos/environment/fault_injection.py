@@ -41,13 +41,12 @@ import enum
 import hashlib
 import json
 from dataclasses import dataclass, fields, replace
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
 from .custom_faults import CUSTOM_FAULTS, Fault
 from .state_model import SubsystemState, _clamp
-
 
 # ---------------------------------------------------------------------------
 # Fault taxonomy
@@ -97,7 +96,7 @@ class FaultEvent:
     fault_subsystem   : str       — alias for subsystem (dataset logging)
     """
 
-    fault_type:     FaultType
+    fault_type:     "FaultType | Fault"
     step:           int
     subsystem:      str
     magnitude:      float
@@ -211,7 +210,7 @@ class RadiationProfile:
     @classmethod
     def quiet(cls) -> "RadiationProfile":
         """No random faults. Placed and scheduled faults keep their default size."""
-        rates = {f.name: 0.0 for f in fields(cls)
+        rates: Dict[str, Any] = {f.name: 0.0 for f in fields(cls)
                  if f.name.startswith(("p_", "base_")) or f.name == "radiation_intensity"}
         return cls(**rates)
 
@@ -340,7 +339,7 @@ _REBALANCED_V1: Dict[str, RadiationProfile] = {
 def _scaled_storm() -> RadiationProfile:
     """rebalanced high x (original storm / original high), field by field."""
     high, o_storm, o_high = _REBALANCED_V1["high"], _ORIGINAL_V1["storm"], _ORIGINAL_V1["high"]
-    values: Dict[str, object] = {}
+    values: Dict[str, Any] = {}
     for f in fields(RadiationProfile):
         h, s, o = getattr(high, f.name), getattr(o_storm, f.name), getattr(o_high, f.name)
         if f.name == "seed":
@@ -414,7 +413,7 @@ def fault_probabilities(p: RadiationProfile, state: SubsystemState) -> Dict[Faul
 @dataclass(frozen=True)
 class ScheduledFault:
     step:       int
-    fault_type: FaultType
+    fault_type: "FaultType | Fault"
     severity:   int
     key:        int    # seeds the magnitude draw
 
@@ -457,7 +456,7 @@ class FaultSchedule:
         profile: RadiationProfile,
         seed: int,
         max_steps: int,
-        faults: Iterable[FaultType] = STATE_FAULTS,
+        faults: "Iterable[FaultType | Fault]" = STATE_FAULTS,
         severity_increment_prob: float = 0.15,
     ) -> "FaultSchedule":
         probs = fault_probabilities(profile, SCHEDULE_REFERENCE_STATE)
@@ -484,7 +483,7 @@ class FaultSchedule:
                 events += [ScheduledFault(int(t) + 1, f, int(levels[t]), int(own_keys[t])) for t in steps]
         return cls(tuple(sorted(events, key=lambda e: e.step)))
 
-    def at(self, step: int) -> Dict[FaultType, ScheduledFault]:
+    def at(self, step: int) -> "Dict[FaultType | Fault, ScheduledFault]":
         return {e.fault_type: e for e in self.events if e.step == step}
 
     def as_records(self) -> List[dict]:
@@ -623,27 +622,28 @@ class FaultInjector:
         for fault, apply in appliers:
             if not rolled[fault]:
                 continue
-            planned = scheduled is not None and fault in scheduled
-            rng = np.random.default_rng(scheduled[fault].key) if planned else self._rng
+            planned = scheduled.get(fault) if scheduled is not None else None
+            rng = np.random.default_rng(planned.key) if planned else self._rng
             new_state, event = apply(new_state, step, severity_levels.get(fault, 1), rng)
             self._fault_log.append(event)
             if primary_event is None:
                 primary_event = event
 
-        for fault in self._custom:
+        for custom in self._custom:
             if scheduled is not None:
-                fires = fault in scheduled
-                severity = scheduled[fault].severity if fires else 1
-                rng = np.random.default_rng(scheduled[fault].key) if fires else self._rng
+                planned = scheduled.get(custom)
+                fires = planned is not None
+                severity = planned.severity if planned else 1
+                rng = np.random.default_rng(planned.key) if planned else self._rng
             else:
-                fires = self._rng.random() < fault.probability(state, self._profile)
+                fires = self._rng.random() < custom.probability(state, self._profile)
                 severity = 1 + int((self._rng.random(2) < self._severity_increment_prob).sum())
                 rng = self._rng
             if not fires:
                 continue
-            event = FaultEvent(fault, step, fault.subsystem, fault.fire(new_state, severity, rng), severity)
-            if fault.looks_like:
-                shown = FaultType(fault.looks_like)
+            event = FaultEvent(custom, step, custom.subsystem, custom.fire(new_state, severity, rng), severity)
+            if custom.looks_like:
+                shown = FaultType(custom.looks_like)
                 self._active_fault_severity[shown] = max(severity, self._active_fault_severity.get(shown, 1))
             self._fault_log.append(event)
             primary_event = primary_event or event
@@ -869,7 +869,7 @@ class FaultInjector:
         self,
         state: SubsystemState,
         rolled_faults: Dict[FaultType, bool],
-        scheduled: Optional[Dict[FaultType, ScheduledFault]] = None,
+        scheduled: "Optional[Dict[FaultType | Fault, ScheduledFault]]" = None,
     ) -> Dict[FaultType, int]:
         updated: Dict[FaultType, int] = {}
         for fault in STATE_FAULTS:

@@ -32,12 +32,11 @@ Step cycle position:
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, Tuple
 
 from ..contracts import validate_action
 from .state_model import SubsystemState, _clamp
-
 
 __all__ = [
     "ActionType",

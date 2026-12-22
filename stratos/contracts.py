@@ -44,7 +44,7 @@ ACTION_NAMES: tuple[str, ...] = (
 )
 
 COMMAND_TO_ACTION: dict[str, int] = {name: i for i, name in enumerate(ACTION_NAMES)}
-Action = enum.IntEnum("Action", {name.upper(): i for i, name in enumerate(ACTION_NAMES)})
+Action = enum.IntEnum("Action", {name.upper(): i for i, name in enumerate(ACTION_NAMES)})  # type: ignore[misc]
 
 
 def validate_action(action: Any) -> int:

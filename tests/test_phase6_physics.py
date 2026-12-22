@@ -14,29 +14,26 @@ Validates the five physically-motivated subsystem update functions:
   9. Long-run stability — 5000 steps, all values finite and in [0, 1]
 """
 
-import pytest
 import numpy as np
+import pytest
 
+from stratos.environment import INTENSITY_PROFILES, FaultInjector, RadiationProfile, StratosEnv
+from stratos.environment.actions import ActionEffect, ActionProcessor, ActionType
 from stratos.environment.state_model import (
-    SubsystemState,
-    StateBounds,
+    COOLING_HEADROOM,
+    ETA_MEMORY_DAMAGE,
+    GAMMA_LATCHUP,
+    MU_MEMORY_REPAIR,
+    SOLAR_CHARGE,
     StateTransition,
+    SubsystemState,
+    clamp,
+    update_battery_soc,
+    update_cpu_load,
     update_cpu_temperature,
     update_current_draw,
-    update_battery_soc,
     update_memory_integrity,
-    update_cpu_load,
-    ALPHA_HEAT_GEN,
-    ETA_MEMORY_DAMAGE,
-    MU_MEMORY_REPAIR,
-    GAMMA_LATCHUP,
-    SOLAR_CHARGE,
-    COOLING_HEADROOM,
-    clamp,
 )
-from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
-from stratos.environment.actions import ActionType, ActionProcessor, ActionEffect
-
 
 # ---------------------------------------------------------------------------
 # Helpers

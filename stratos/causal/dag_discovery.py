@@ -21,11 +21,11 @@ from __future__ import annotations
 import argparse
 import os
 import pickle
-from typing import Dict, List, Set
+from typing import Any, Dict, List, Set
 
+import networkx as nx
 import numpy as np
 import pandas as pd
-import networkx as nx
 
 from stratos.environment.state_model import OBS_KEYS
 
@@ -53,7 +53,7 @@ class CausalDAGLearner:
     def __init__(self, alpha: float = 0.05, max_samples: int = 50_000):
         self.alpha       = alpha
         self.max_samples = max_samples
-        self.dag: nx.DiGraph | None = None
+        self.dag: Any = None    # nx.DiGraph once fitted or loaded
         self.origin = "unknown"    # "learned" or "expert" after fit()
 
     def fit(self, data_path: str) -> nx.DiGraph:

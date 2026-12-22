@@ -174,8 +174,8 @@ def resimulate(stored: Run, controller: str, episodes: Optional[int] = None) -> 
             if e["controller_id"] == controller and e["status"] == "completed"]
     problems = []
     for info in done[:episodes]:
-        def part(frame):
-            return frame[(frame["controller_id"] == controller) & (frame["seed"] == info["seed"])]
+        def part(frame, seed=info["seed"]):
+            return frame[(frame["controller_id"] == controller) & (frame["seed"] == seed)]
 
         steps = part(stored.steps)
         _, frames = run_episode(manifest, spec, _Recorded(steps["action"]), info["seed"])

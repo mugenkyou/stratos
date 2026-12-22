@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, Dict
 
 import numpy as np
 
 from stratos.environment.custom_faults import CUSTOM_FAULTS
 from stratos.environment.fault_injection import (
-    SCENARIO_STREAM, FaultInjector, FaultSchedule, FaultType, RadiationProfile,
-    ScheduledFault, fault_named, get_profile,
+    SCENARIO_STREAM,
+    FaultInjector,
+    FaultSchedule,
+    FaultType,
+    RadiationProfile,
+    ScheduledFault,
+    fault_named,
+    get_profile,
 )
 from stratos.environment.gym_env import StratosGymEnv
 from stratos.environment.state_model import SubsystemState
@@ -17,7 +24,7 @@ from stratos.runner.manifest import Manifest
 
 
 def _concurrent_faults(manifest: Manifest, rng: np.random.Generator) -> list[ScheduledFault]:
-    low, high = manifest.scenario.concurrent
+    low, high = manifest.scenario.concurrent or (1, 1)
     types = sorted(manifest.scenario.fault_types)
     chosen = rng.choice(types, size=int(rng.integers(low, high + 1)), replace=False)
     horizon = manifest.engine.max_steps
@@ -41,7 +48,7 @@ def _initial_state(manifest: Manifest, rng: np.random.Generator) -> SubsystemSta
     given = manifest.scenario.initial
     # The simulator keeps two batteries and two CPU temperatures (see the
     # physics docs); a manifest sets both to the same value.
-    changes = {}
+    changes: Dict[str, Any] = {}
     if given.battery is not None:
         changes.update(battery_level=given.battery, battery_soc=given.battery)
     if given.temperature is not None:
@@ -56,7 +63,7 @@ def _initial_state(manifest: Manifest, rng: np.random.Generator) -> SubsystemSta
 def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> StratosGymEnv:
     """The episode's environment. It depends on the manifest and seed only."""
     scenario, engine = manifest.scenario, manifest.engine
-    options = dict(reward_version=manifest.reward, physics=engine.resolved(), track=track,
+    options: Dict[str, Any] = dict(reward_version=manifest.reward, physics=engine.resolved(), track=track,
                    diagnosis_noise=scenario.diagnosis_noise)
     if scenario.mission:
         from stratos.tasks import get_task
@@ -86,7 +93,7 @@ def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> Strato
             events = _concurrent_faults(manifest, rng)
         else:
             events = list(FaultSchedule.generate(
-                profile, seed, engine.max_steps, [fault_named(f) for f in scenario.fault_types]).events)
+                profile, seed, engine.max_steps, (fault_named(f) for f in scenario.fault_types)).events)
         placed = {(i.step, i.fault) for i in scenario.injections}
         events = [e for e in events if (e.step, e.fault_type.value) not in placed]
         events += [ScheduledFault(i.step, fault_named(i.fault), i.severity, int(rng.integers(2**31 - 1)))

@@ -64,7 +64,7 @@ def _load(name: str, version: str, load) -> None:
 
 def _load_file(path: Path):
     spec = importlib.util.spec_from_file_location(f"stratos_plugin_{path.stem}", path)
-    if spec is None or not path.is_file():
+    if spec is None or spec.loader is None or not path.is_file():
         raise FileNotFoundError(f"no plugin file {path.name}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

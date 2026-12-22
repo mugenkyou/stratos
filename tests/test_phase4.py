@@ -20,14 +20,13 @@ import numpy as np
 import pytest
 
 from stratos.environment import (
-    StratosGymEnv,
-    FaultInjector,
-    RadiationProfile,
     INTENSITY_PROFILES,
     ActionType,
+    FaultInjector,
+    RadiationProfile,
+    StratosGymEnv,
 )
-from stratos.research.dataset import TrajectoryLogger, DatasetBuilder
-
+from stratos.research.dataset import DatasetBuilder, TrajectoryLogger
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -188,7 +187,7 @@ class TestRewardDesign:
 
     def test_failure_gives_large_negative_reward(self):
         """Force a failure by pushing state past a threshold."""
-        from stratos.environment import SubsystemState, StateBounds
+        from stratos.environment import StateBounds, SubsystemState
         # Near-dead battery so it fails on step 1
         initial = SubsystemState(battery_level=0.101, temperature=0.2,
                                   cpu_health=1.0, communication_health=1.0)
@@ -227,7 +226,7 @@ class TestTermination:
         assert truncated and not terminated
 
     def test_failure_gives_terminated_not_truncated(self):
-        from stratos.environment import SubsystemState, StateBounds
+        from stratos.environment import StateBounds, SubsystemState
         initial = SubsystemState(battery_level=0.101, temperature=0.2,
                                   cpu_health=1.0, communication_health=1.0)
         bounds = StateBounds(battery_critical=0.10)

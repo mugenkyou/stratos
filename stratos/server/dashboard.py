@@ -35,7 +35,7 @@ from stratos.api import parse_controller
 from stratos.contracts import ACTION_NAMES, OBS_V1, validate_action
 from stratos.controllers import make_controller
 from stratos.environment.actions import ActionType
-from stratos.environment.fault_injection import FaultType, RadiationProfile, get_profile
+from stratos.environment.fault_injection import FaultInjector, FaultType, RadiationProfile, get_profile
 from stratos.metrics import RECOVERY_RULES, recovery_of
 from stratos.runner import ControllerSpec, Manifest, build_env
 from stratos.server.lab import Limits, lab_router
@@ -113,6 +113,12 @@ class Sandbox:
         self._record_truth()
         return {**self._frame(), "reset": True}
 
+    @property
+    def injector(self) -> FaultInjector:
+        injector = self.env.core.injector
+        assert injector is not None    # build_env always adds one
+        return injector
+
     def _record_truth(self) -> None:
         state = self.env.core.true_observation()
         for name, values in self.truth.items():
@@ -165,7 +171,7 @@ class Sandbox:
         return frame
 
     def _frame(self) -> Dict[str, Any]:
-        state, injector = self.env.core.state, self.env.core.injector
+        state = self.env.core.state
         return {
             "mode": "sandbox", "step": self.env.core.step_count, "episode": self.episode,
             "controller": self.controller_id, "track": self.controller.track,
@@ -177,7 +183,7 @@ class Sandbox:
             # Shown to the operator, never to a telemetry controller.
             "truth": {
                 "flags": {k: bool(getattr(state, f)) for k, f in FLAGS.items()},
-                "probabilities": injector.compute_probabilities(state),
+                "probabilities": self.injector.compute_probabilities(state),
                 "recovered": self.recovered, "open": len(self.open_faults),
                 "new_faults": [], "recoveries": [],
             },
@@ -185,7 +191,7 @@ class Sandbox:
 
     def inject(self, fault: Any, severity: Any = 1) -> None:
         try:
-            self.env.core.injector.force(FaultType(str(fault)), int(severity))
+            self.injector.force(FaultType(str(fault)), int(severity))
         except (TypeError, ValueError) as exc:
             raise CommandError(str(exc)) from None
 
@@ -269,7 +275,7 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
     runs_dir = Path(runs)
     names = controllers or ["heuristic", "no_action", "random", "heuristic_v1", "rule_privileged"]
     specs = [parse_controller(c) for c in names]
-    live = Sandbox(specs, **options) if sandbox else None
+    live: Any = Sandbox(specs, **options) if sandbox else None    # every use follows a check
     router, jobs = lab_router(runs_dir, specs, limits, enabled=sandbox)
     clients: set[WebSocket] = set()
     lock = asyncio.Lock()
@@ -400,9 +406,9 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
         try:
             while True:
                 try:
-                    frame = await handle(await ws.receive_json())
-                    if frame:
-                        await broadcast(frame)
+                    changed = await handle(await ws.receive_json())
+                    if changed:
+                        await broadcast(changed)
                 except (CommandError, json.JSONDecodeError) as exc:
                     await ws.send_json({"error": str(exc)})
         except WebSocketDisconnect:

@@ -1,8 +1,8 @@
 """Record a telemetry dataset. telemetry_causal_rl.* in this folder is the historical one."""
 
-from stratos.research.dataset.trajectory_logger import DatasetBuilder
 import pickle
 
+from stratos.research.dataset.trajectory_logger import DatasetBuilder
 
 
 def generate_telemetry_dataset(env, policy, n_episodes=100, out_prefix="telemetry_new"):

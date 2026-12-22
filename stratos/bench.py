@@ -136,7 +136,9 @@ def summarise_suite(suite: str, runs: Dict[str, Run]) -> Dict[str, Any]:
     are then paired per cell and seed, and intervals resample seeds.
     """
     cells = definition(suite)
-    pooled, metrics, tables = [], None, {}
+    pooled: List[Any] = []
+    metrics: List[str] = []
+    tables: Dict[str, Any] = {}
     for cell, stored in runs.items():
         metrics = stored.meta["manifest"]["metrics"]
         tables[cell] = json.loads((stored.path / "results.json").read_text(encoding="utf-8"))["controllers"]

@@ -19,11 +19,11 @@ import pickle
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-import numpy as np
 import networkx as nx
+import numpy as np
 
-from stratos.environment.actions import ActionType
 from stratos.causal.dag_discovery import FAULT_NODES, NODE_NAMES
+from stratos.environment.actions import ActionType
 
 ACTION_DO_EFFECTS: Dict[int, Dict[int, float]] = {
     0: {},
@@ -238,7 +238,7 @@ class PureCausalPolicy:
                          + reset_block
                          + power_cycle_penalty)
 
-        best_action = min(scores, key=scores.get)
+        best_action = min(scores, key=scores.__getitem__)
 
         return best_action, {
             "reason":              "causal_selection",

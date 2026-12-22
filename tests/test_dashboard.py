@@ -1,6 +1,5 @@
 """Dashboard server: honest recovery, engine-driven faults and read-only replay."""
 
-import json
 import re
 from pathlib import Path
 

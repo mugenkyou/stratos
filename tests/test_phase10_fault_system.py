@@ -15,16 +15,17 @@ Validates:
 """
 
 import pytest
-import numpy as np
 
-from stratos.environment.fault_injection import (
-    FaultInjector, FaultType, FaultEvent,
-    INTENSITY_PROFILES, RadiationProfile,
-)
-from stratos.environment.state_model import SubsystemState, StateTransition
 from stratos.environment import StratosEnv
 from stratos.environment.actions import ActionType
-
+from stratos.environment.fault_injection import (
+    INTENSITY_PROFILES,
+    FaultEvent,
+    FaultInjector,
+    FaultType,
+    RadiationProfile,
+)
+from stratos.environment.state_model import StateTransition, SubsystemState
 
 # ---------------------------------------------------------------------------
 # Helpers

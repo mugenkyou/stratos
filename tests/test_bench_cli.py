@@ -1,6 +1,5 @@
 """Benchmark suites, seed-level statistics and the command line."""
 
-import json
 
 import numpy as np
 import pytest

@@ -25,7 +25,8 @@ class CausalPrivileged(Controller):
         self.policy = PureCausalPolicy.load(path)
         if self.policy.track != "privileged":
             raise ContractError(f"{path} was fitted on the {self.policy.track} track; use causal_sensor")
-        self._source, self.last = str(path), {}
+        self._source = str(path)
+        self.last: Dict[str, Any] = {}
 
     def reset(self, seed=None):
         self.policy.reset(seed)
@@ -101,7 +102,8 @@ class CausalSensor(Controller):
         if self.policy.track != "telemetry":
             raise ContractError(f"{path} was fitted on privileged data; train with --track telemetry")
         self.estimator = FaultEstimator(self.policy.estimator_limits)
-        self._source, self.last = str(path), {}
+        self._source = str(path)
+        self.last: Dict[str, Any] = {}
 
     def reset(self, seed=None):
         self.policy.reset(seed)

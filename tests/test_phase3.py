@@ -12,18 +12,15 @@ Validates:
 
 import pytest
 
-from stratos.environment.fault_injection import get_profile
 from stratos.environment import (
+    ActionProcessor,
+    ActionType,
+    FaultInjector,
+    StateBounds,
     StratosEnv,
     SubsystemState,
-    StateBounds,
-    FaultInjector,
-    RadiationProfile,
-    INTENSITY_PROFILES,
-    ActionType,
-    ActionProcessor,
 )
-
+from stratos.environment.fault_injection import get_profile
 
 # ---------------------------------------------------------------------------
 # Shared fixtures / helpers

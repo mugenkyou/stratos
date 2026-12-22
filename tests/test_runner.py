@@ -296,7 +296,8 @@ def test_cancel_keeps_finished_episodes_and_resume_completes(stored, tmp_path):
 
 
 def test_provenance_names_no_person_or_machine(stored):
-    import getpass, socket
+    import getpass
+    import socket
     text = json.dumps(stored.meta).lower()
     for private in (getpass.getuser(), socket.gethostname()):
         assert len(private) < 4 or private.lower() not in text

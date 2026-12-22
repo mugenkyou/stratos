@@ -34,12 +34,10 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
-import numpy as np
 import pandas as pd
 
 from stratos.research.dataset import DatasetBuilder
-from stratos.research.dataset.experiment_metadata import ExperimentMetadata, STRATOS_VERSION
-
+from stratos.research.dataset.experiment_metadata import STRATOS_VERSION
 
 # ---------------------------------------------------------------------------
 # Evaluation metrics dataclass
@@ -146,7 +144,7 @@ def compute_metrics(
     action_counts = df["action"].value_counts(normalize=True).sort_index()
     action_dist = {
         ActionType(int(idx)).name: float(frac)
-        for idx, frac in action_counts.items()
+        for idx, frac in zip(action_counts.index.tolist(), action_counts)
     }
     # Fill any missing actions with 0.0
     for at in ActionType:
@@ -161,9 +159,9 @@ def compute_metrics(
                                 "obs_power_fault_flag"}]
     if fault_flag_cols:
         df_sorted = df.sort_values(["episode_id", "step"])
-        any_fault = (df_sorted[fault_flag_cols].sum(axis=1) > 0).values
+        any_fault = (df_sorted[fault_flag_cols].sum(axis=1) > 0).to_numpy()
         # Shift: next step's any_fault within episode
-        ep_ids = df_sorted["episode_id"].values
+        ep_ids = df_sorted["episode_id"].to_numpy()
         fault_steps = any_fault[:-1]
         next_clean  = (~any_fault[1:]) & (ep_ids[:-1] == ep_ids[1:])
         fault_recovery_rate = float(next_clean[fault_steps].mean()) if fault_steps.sum() > 0 else 0.0

@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from stratos import bench
 from stratos.controllers import make_controller
 from stratos.environment.custom_faults import CUSTOM_FAULTS
-from stratos.environment.fault_injection import PROFILE_SETS, STATE_FAULTS, DEFAULT_PROFILE_SET
+from stratos.environment.fault_injection import DEFAULT_PROFILE_SET, PROFILE_SETS, STATE_FAULTS
 from stratos.environment.state_model import PHYSICS_PRESETS
 from stratos.rewards import REWARDS
 from stratos.runner import ControllerSpec, Manifest, cancel
@@ -198,8 +198,9 @@ def _columns(frame: pd.DataFrame, names: Dict[str, str]) -> Dict[str, List[Any]]
 def episode_data(steps: pd.DataFrame, audit: Optional[pd.DataFrame], faults: Optional[pd.DataFrame],
                  info: Dict[str, Any]) -> Dict[str, Any]:
     """One stored episode as columns, for charts and the step inspector."""
-    rewards = {c: c for c in steps if c.startswith("reward_")}
-    diagnosis = {c: c[5:] for c in steps if c.startswith("diag_")}
+    names = [str(c) for c in steps]
+    rewards = {c: c for c in names if c.startswith("reward_")}
+    diagnosis = {c: c[5:] for c in names if c.startswith("diag_")}
     called = steps["diag_top_fault"].notna().to_numpy()
     reports = steps[list(diagnosis)].rename(columns=diagnosis).to_dict("records")
     out = {
@@ -251,7 +252,7 @@ def lab_router(runs: Path, controllers: List[ControllerSpec], limits: Limits,
 
     def state(run_id: str) -> Dict[str, Any]:
         path, job = folder(run_id), jobs.jobs.get(run_id) if jobs else None
-        meta = None
+        meta: Any = None
         with contextlib.suppress(OSError, ValueError):
             meta = json.loads((path / "run.json").read_text(encoding="utf-8"))
         if job is None and meta is None:
@@ -325,7 +326,7 @@ def lab_router(runs: Path, controllers: List[ControllerSpec], limits: Limits,
             frames = [f[(f["controller_id"] == controller) & (f["seed"] == seed)]
                       for f in (stored.steps, stored.audit, stored.faults)]
         steps, hidden, faults = frames
-        return episode_data(steps, *((hidden, faults) if audit else (None, None)), info)
+        return episode_data(steps, hidden if audit else None, faults if audit else None, info)
 
     @router.get("/runs/{run_id}/files/{name}")
     def download(run_id: str, name: str) -> Any:

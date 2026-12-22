@@ -163,6 +163,8 @@ class StratosGymEnv(gym.Env):
 
     def set_profile(self, profile) -> None:
         """Change the radiation in the middle of an episode. For interactive use."""
+        if self._injector is None:
+            raise RuntimeError("this environment has no fault injector")
         self._injector.set_profile(profile)
         self._radiation_intensity = self._compute_radiation_intensity()
         self._observer.set_radiation(self._radiation_intensity)

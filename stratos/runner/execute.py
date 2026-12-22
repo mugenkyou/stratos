@@ -75,7 +75,8 @@ def run_episode(manifest: Manifest, spec: ControllerSpec, controller: Controller
     privileged = controller.track == "privileged"
     env = build_env(manifest, seed)
     steps, audit, faults = [], [], []
-    status, error, info = "completed", None, {}
+    status, error = "completed", None
+    info: Dict[str, Any] = {}
     terminated = truncated = False
     diagnosis = None
     started = time.perf_counter()
@@ -144,10 +145,11 @@ def run_episode(manifest: Manifest, spec: ControllerSpec, controller: Controller
                            **recovery_of(e.fault_type.value, step, truth_columns)})
     injector = env.core.injector
     if terminated and injector is not None and injector.schedule is not None:
-        for e in injector.schedule.events:
-            if t < e.step <= env.max_steps:
-                faults.append({**key, "event_id": f"{episode_id}-{e.step:05d}-{e.fault_type.value}",
-                               "fault": e.fault_type.value, "step": e.step, "severity": e.severity,
+        for planned in injector.schedule.events:
+            if t < planned.step <= env.max_steps:
+                name = planned.fault_type.value
+                faults.append({**key, "event_id": f"{episode_id}-{planned.step:05d}-{name}",
+                               "fault": name, "step": planned.step, "severity": planned.severity,
                                "subsystem": None, "outcome": "not_reached"})
     summary = {
         "controller_id": spec.id, "seed": seed, "episode_id": episode_id, "status": status,
@@ -300,7 +302,8 @@ def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path |
                     break
                 report(_run_part(text, i, seed, str(directory), run_id))
         elif todo:
-            with nullcontext(pool) if pool else worker_pool(manifest.runtime.workers) as active:
+            workers: Any = nullcontext(pool) if pool else worker_pool(manifest.runtime.workers)
+            with workers as active:
                 futures = [active.submit(_run_part, text, i, s, str(directory), run_id) for i, s in todo]
                 try:
                     for future in as_completed(futures):

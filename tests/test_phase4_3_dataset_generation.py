@@ -1,11 +1,14 @@
 import os
-import time
 import shutil
+import time
+
 import pandas as pd
+
 from stratos.contracts import PRIVILEGED_V1
-from stratos.research.dataset.trajectory_logger import dataset_columns
 from stratos.environment.gym_env import StratosGymEnv
+from stratos.research.dataset.trajectory_logger import dataset_columns
 from stratos.research.experiments.experiment_runner import ExperimentRunner
+
 
 def test_dataset_unique_run_directory_and_not_overwritten():
     env = StratosGymEnv(track="privileged", seed=42)
