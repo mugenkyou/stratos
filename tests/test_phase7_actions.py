@@ -254,7 +254,7 @@ class TestLongRunRandomPolicy:
         env = StratosEnv(max_steps=5000)
         env.reset()
         for step in range(5000):
-            action = int(rng.integers(0, 7))
+            action = int(rng.integers(0, 8))
             obs, done, _ = env.step(action)
             for k, v in obs.items():
                 if k.endswith("_severity") or k == "severity_level_total":
@@ -309,7 +309,7 @@ class TestReproducibility:
         env_a.reset(); env_b.reset()
         rng = np.random.default_rng(0)
         for _ in range(40):
-            action = int(rng.integers(0, 7))
+            action = int(rng.integers(0, 8))
             obs_a, da, _ = env_a.step(action)
             # Reset rng to same state for env_b
             rng2 = np.random.default_rng(0)

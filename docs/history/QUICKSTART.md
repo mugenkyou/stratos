@@ -1,3 +1,7 @@
+> **Historical document.** It describes the project before STRATOS and TITAN were
+> combined, and is kept as a record. Paths, action counts and results may not match
+> the current code. See [the history index](README.md) and the [main README](../../README.md).
+
 # STRATOS Quickstart Guide
 
 This guide describes how to run the STRATOS simulation environment, launch training experiments, and visualize results using the research dashboard.

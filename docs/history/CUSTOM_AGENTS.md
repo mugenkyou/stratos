@@ -1,3 +1,7 @@
+> **Historical document.** It describes the project before STRATOS and TITAN were
+> combined, and is kept as a record. Paths, action counts and results may not match
+> the current code. See [the history index](README.md) and the [main README](../../README.md).
+
 # STRATOS Custom Agent Integration Guide
 
 This guide is designed for external researchers and engineers who wish to evaluate their custom Reinforcement Learning (RL) algorithms or heuristic policies within the STRATOS satellite fault recovery environment.

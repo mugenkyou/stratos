@@ -1,3 +1,7 @@
+> **Historical document.** It describes the project before STRATOS and TITAN were
+> combined, and is kept as a record. Paths, action counts and results may not match
+> the current code. See [the history index](README.md) and the [main README](../../README.md).
+
 # STRATOS — Architecture and Usage Guide
 
 A discrete-time satellite subsystem simulator built for reinforcement learning research. This document explains the full project structure, what each file does, and how to run experiments.

@@ -157,13 +157,13 @@ class TestActionCostPenalty:
 
     def test_isolate_most_expensive(self):
         """ISOLATE_SUBSYSTEM must produce the highest action cost."""
-        max_cost = max(_compute_action_cost(ActionType(i)) for i in range(7))
+        max_cost = max(_compute_action_cost(ActionType(i)) for i in range(8))
         isolate  = _compute_action_cost(ActionType.ISOLATE_SUBSYSTEM)
         assert isolate == pytest.approx(max_cost, abs=1e-9)
 
     def test_action_cost_in_unit_range(self):
         """All action costs must be in [0, 1]."""
-        for i in range(7):
+        for i in range(8):
             val = _compute_action_cost(ActionType(i))
             assert 0.0 <= val <= 1.0, f"action {i} cost={val} out of [0,1]"
 
@@ -242,7 +242,7 @@ class TestRewardRange:
                  cpu_temperature=0.95, power_temperature=0.90, current_draw=1.0),
         ]
         for obs in test_cases:
-            for action in range(7):
+            for action in range(8):
                 total, _ = compute_reward(obs, ActionType(action), False)
                 assert _MIN_STEP_REWARD <= total <= MAX_REWARD_PER_STEP, (
                     f"Reward {total:.4f} out of range for action={action}"

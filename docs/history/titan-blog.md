@@ -1,3 +1,7 @@
+> **Historical document.** It describes the project before STRATOS and TITAN were
+> combined, and is kept as a record. Paths, action counts and results may not match
+> the current code. See [the history index](README.md) and the [main README](../../README.md).
+
 # TITAN: Deciding When to Look Before You Act
 
 > **TL;DR:** **titan-env** is a satellite fault-recovery OpenEnv where the agent can't see what's actually broken — only symptoms. The key design decision: give the agent a `diagnose` action that costs reward but reduces uncertainty. What falls out is a policy that learns when to look before it acts.
