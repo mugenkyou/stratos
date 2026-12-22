@@ -71,3 +71,33 @@ def rule_policy(obs: np.ndarray) -> int:
     if power:
         return 4
     return 3 if temperature > 0.55 else 0
+
+
+@register_controller("diagnose_first")
+class DiagnoseFirst(Controller):
+    """
+    Asks for a diagnosis when a sensor moves, then runs the matching repair.
+    The only baseline that depends on the quality of the diagnosis report.
+    """
+
+    REPAIR = {"memory": 2, "seu": 1, "latchup": 3, "thermal": 5, "power": 4}
+    PAUSE = 5    # steps for a repair to show in the telemetry
+
+    def reset(self, seed=None):
+        self._previous, self._wait = None, 0
+
+    def act(self, obs, info):
+        now, before = self.read(obs), self._previous
+        self._previous = now
+        if info["diagnosis"]:
+            self._wait = self.PAUSE
+            return self.REPAIR.get(info["diagnosis"]["top_fault"], 0)
+        self._wait = max(0, self._wait - 1)
+        if before is None or self._wait:
+            return 0
+        moved = (before["memory_integrity"] - now["memory_integrity"] > 0.01
+                 or abs(now["voltage"] - before["voltage"]) > 0.03
+                 or before["battery_soc"] - now["battery_soc"] > 0.02
+                 or now["current_draw"] - before["current_draw"] > 0.05
+                 or now["cpu_temperature"] > 0.70)
+        return 7 if moved else 0

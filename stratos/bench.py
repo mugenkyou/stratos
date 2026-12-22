@@ -1,9 +1,11 @@
 """
 Benchmark suites: fixed sets of run manifests.
 
+stratos-bench-1.0   tracks Easy, Medium, Hard, Storm and Holdout, a sweep of
+                    the diagnosis noise, and the two other historical missions.
+                    Each track has its own table; Hard is the main ranking.
 radiation-grid-v1   4 radiation profiles x 2 physics presets x 30 held-out
-                    seeds = 240 episodes per controller, at most 1,000 steps
-                    each. Every controller meets the same scheduled faults.
+                    seeds = 240 episodes per controller, pooled into one table.
 
 A published suite never changes. A different definition gets a new name; the
 fingerprint in the summary shows which definition was run.
@@ -38,18 +40,59 @@ def _radiation_grid() -> Dict[str, Dict[str, Any]]:
     }
 
 
-SUITES: Dict[str, Callable[[], Dict[str, Dict[str, Any]]]] = {"radiation-grid-v1": _radiation_grid}
+_BENCH_METRICS = ("recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
+                  "diagnoses", "unnecessary_diagnoses", "diagnosis_accuracy", "decision_latency_ms",
+                  "mission_grade", "total_reward")
+
+
+def _bench_1_0() -> Dict[str, Dict[str, Any]]:
+    def cell(max_steps=300, count=100, **scenario):
+        return {"engine": {"preset": "default_v1", "max_steps": max_steps, "profile_set": "rebalanced_v2"},
+                "scenario": {"diagnosis_noise": 0.20, **scenario}, "reward": "v2",
+                "seeds": {"start": 1000, "count": count}, "metrics": list(_BENCH_METRICS)}
+
+    paper = {"radiation": [0.1, 0.5], "concurrent": [1, 4], "random_start": True}
+    return {
+        "easy": cell(track="easy", radiation=[0.02, 0.1], concurrent=[1, 1]),
+        # 50 steps; the mission fixes its own length and starting state
+        "medium": cell(max_steps=50, track="medium", mission="medium"),
+        "hard": cell(track="hard", **paper),
+        "storm": cell(max_steps=1000, count=30, track="storm", radiation="storm"),
+        "holdout": cell(track="holdout", **{**paper, "concurrent": [1, 2]},
+                        fault_types=["LATCH_UP", "POWER_FAULT"]),
+        **{f"noise-{int(100 * n):02d}": cell(track="noise", **{**paper, "diagnosis_noise": n})
+           for n in (0.0, 0.10, 0.30, 0.40)},
+        "mission-easy": cell(max_steps=30, track="mission", mission="easy"),
+        "mission-hard": cell(max_steps=120, track="mission", mission="hard"),
+    }
+
+
+SUITES: Dict[str, Callable[[], Dict[str, Dict[str, Any]]]] = {
+    "stratos-bench-1.0": _bench_1_0, "radiation-grid-v1": _radiation_grid,
+}
+DEFAULT_SUITE = "stratos-bench-1.0"
+POOLED = {"radiation-grid-v1"}                               # cells may be averaged
+REFERENCES = {"stratos-bench-1.0": (REFERENCE, "heuristic")}    # always run
+
+
+def definition(suite: str) -> Dict[str, Dict[str, Any]]:
+    if suite not in SUITES:
+        raise ValueError(f"unknown suite {suite!r}; choose from {', '.join(SUITES)}")
+    return SUITES[suite]()
+
+
+def fingerprint(suite: str) -> str:
+    return hashlib.sha256(json.dumps(definition(suite), sort_keys=True).encode()).hexdigest()[:16]
 
 
 def manifests(suite: str, controllers: Sequence[ControllerSpec], workers: int = 1,
               episodes: Optional[int] = None) -> Iterator[Tuple[str, Manifest]]:
-    """One manifest per cell. The no_action reference is always included."""
-    if suite not in SUITES:
-        raise ValueError(f"unknown suite {suite!r}; choose from {', '.join(SUITES)}")
+    """One manifest per cell. The reference controllers are always included."""
+    cells = definition(suite)
     controllers = list(controllers)
-    if all(c.id != REFERENCE for c in controllers):
-        controllers.insert(0, ControllerSpec(spec=REFERENCE))
-    for cell, settings in SUITES[suite]().items():
+    needed = [r for r in REFERENCES.get(suite, (REFERENCE,)) if all(c.id != r for c in controllers)]
+    controllers = [ControllerSpec(spec=r) for r in needed] + controllers
+    for cell, settings in cells.items():
         settings = dict(settings)
         if episodes is not None:
             settings["seeds"] = {**settings["seeds"], "count": min(episodes, settings["seeds"]["count"])}
@@ -62,7 +105,8 @@ def run_suite(suite: str, controllers: Sequence[ControllerSpec], out: "str | Pat
     """
     Run every cell into out/<cell> and write out/summary.json. Cells that are
     already there are resumed, so the same command continues a stopped suite.
-    ``episodes`` below 30 gives a trial run, marked as incomplete.
+    ``episodes`` below the suite's own count gives a trial run, marked as
+    incomplete.
     """
     out = Path(out)
     runs: Dict[str, Run] = {}
@@ -76,27 +120,42 @@ def run_suite(suite: str, controllers: Sequence[ControllerSpec], out: "str | Pat
     return summary
 
 
+def is_official(suite: str, cell: str, stored: Run) -> bool:
+    """True when a stored run is complete and uses the suite's exact settings."""
+    executed = Manifest(**stored.meta["manifest"])
+    ran = executed.model_dump(mode="json")
+    expected = dict(manifests(suite, executed.controllers))[cell].model_dump(mode="json")
+    ignored = ("name", "runtime", "stratos")
+    return stored.meta["status"] == "completed" and all(
+        ran[k] == v for k, v in expected.items() if k not in ignored)
+
+
 def summarise_suite(suite: str, runs: Dict[str, Run]) -> Dict[str, Any]:
-    """Pool the cells: differences are paired per cell and seed, intervals resample seeds."""
-    cells = SUITES[suite]()
-    definition = hashlib.sha256(json.dumps(cells, sort_keys=True).encode()).hexdigest()[:16]
-    pooled, metrics = [], None
+    """
+    Statistics per cell. For a pooled suite also over all cells: differences
+    are then paired per cell and seed, and intervals resample seeds.
+    """
+    cells = definition(suite)
+    pooled, metrics, tables = [], None, {}
     for cell, stored in runs.items():
         metrics = stored.meta["manifest"]["metrics"]
-        for episode in stored.episodes():
-            episode.cell = cell
-            pooled.append(episode)
-    any_run = next(iter(runs.values()))
-    complete = set(runs) == set(cells) and all(
-        r.meta["status"] == "completed" and r.meta["manifest"]["seeds"] == cells[c]["seeds"]
-        for c, r in runs.items())
+        tables[cell] = json.loads((stored.path / "results.json").read_text(encoding="utf-8"))["controllers"]
+        episodes = stored.episodes()
+        if "heuristic" in REFERENCES.get(suite, ()):
+            for name, row in summarise(episodes, metrics, "heuristic").items():
+                if "versus" in row:
+                    tables[cell][name]["versus_heuristic"] = row["versus"]
+        if suite in POOLED:
+            for episode in episodes:
+                episode.cell = cell
+            pooled += episodes
+    first = next(iter(runs.values()))
     return {
-        "suite": suite, "suite_fingerprint": definition, "complete": complete,
-        "provenance": any_run.meta["provenance"],
-        "controllers": any_run.meta["controllers"],
-        "pooled": summarise(pooled, metrics, REFERENCE),
-        "cells": {c: json.loads((r.path / "results.json").read_text(encoding="utf-8"))["controllers"]
-                  for c, r in runs.items()},
+        "suite": suite, "suite_fingerprint": fingerprint(suite),
+        "complete": set(runs) == set(cells) and all(is_official(suite, c, r) for c, r in runs.items()),
+        "provenance": first.meta["provenance"], "controllers": first.meta["controllers"],
+        **({"pooled": summarise(pooled, metrics, REFERENCE)} if suite in POOLED else {}),
+        "cells": tables,
     }
 
 
@@ -104,6 +163,7 @@ _COLUMNS = (("recovery_rate", "Recovery", "{:.3f}"), ("steps_to_recovery", "Step
             ("survival", "Survival", "{:.3f}"), ("min_battery", "Min battery", "{:.3f}"),
             ("unsafe_action_rate", "Unsafe actions", "{:.4f}"),
             ("decision_latency_ms", "Latency ms", "{:.3f}"))
+_GRADE = ("mission_grade", "Mission grade", "{:.3f}")
 
 
 def _cell(stats: Dict[str, Any], template: str) -> str:
@@ -116,23 +176,50 @@ def _cell(stats: Dict[str, Any], template: str) -> str:
 
 
 def markdown(summary: Dict[str, Any], tracks: Dict[str, Any]) -> str:
-    """Result tables, telemetry and privileged controllers apart. Mean [95% interval]."""
+    """
+    Result tables, telemetry and privileged controllers apart. Mean [95%
+    interval]. A mission without fault events has no recovery rate and is
+    ordered by its historical grade.
+    """
     lines: List[str] = []
+    rows = list(summary.values())
+    graded = any(r["metrics"].get("mission_grade", {}).get("mean") is not None for r in rows)
+    recovers = any(r["metrics"]["recovery_rate"]["mean"] is not None for r in rows
+                   if "recovery_rate" in r["metrics"])
+    key = "recovery_rate" if recovers or not graded else "mission_grade"
+    columns = [c for c in (*_COLUMNS, *([_GRADE] if graded else []))
+               if all(c[0] in r["metrics"] for r in rows)]
+    if not recovers and graded:
+        columns = [_GRADE, *(c for c in columns if c[0] not in ("recovery_rate", "steps_to_recovery", "mission_grade"))]
+    label = "Grade" if key == "mission_grade" else "Recovery"
     for track in ("telemetry", "privileged"):
         names = [n for n in summary if tracks[n]["track"] == track]
         if not names:
             continue
-        best_first = sorted(names, key=lambda n: -np.nan_to_num(summary[n]["metrics"]["recovery_rate"]["mean"] or 0))
+
+        def order(n):
+            mean = summary[n]["metrics"].get(key, {}).get("mean")
+            return -mean if mean is not None else np.inf
+
         lines += [f"**{track.capitalize()} track**", "",
-                  "| Controller | Episodes | " + " | ".join(c[1] for c in _COLUMNS) + " | Recovery vs no_action |",
-                  "|---" * (len(_COLUMNS) + 3) + "|"]
-        for n in best_first:
+                  "| Controller | Episodes | " + " | ".join(c[1] for c in columns) + f" | {label} vs no_action |",
+                  "|---" * (len(columns) + 3) + "|"]
+        for n in sorted(names, key=order):
             s = summary[n]
             versus = s.get("versus")
-            difference = _cell(versus["metrics"]["recovery_rate"], "{:+.3f}") if versus else "reference"
+            difference = (_cell(versus["metrics"][key], "{:+.3f}") if versus and key in versus["metrics"]
+                          else "reference" if n == REFERENCE else "n/a")
             failed = f" ({s['n_failed']} failed)" if s["n_failed"] else ""
             lines.append(f"| {n} | {s['episodes']}{failed} | "
-                         + " | ".join(_cell(s["metrics"][k], t) for k, _, t in _COLUMNS)
+                         + " | ".join(_cell(s["metrics"][k], t) for k, _, t in columns)
                          + f" | {difference} |")
         lines.append("")
     return "\n".join(lines)
+
+
+def report(summary: Dict[str, Any]) -> str:
+    """All tables of a suite summary."""
+    if "pooled" in summary:
+        return markdown(summary["pooled"], summary["controllers"])
+    return "\n".join(f"## {cell}\n\n{markdown(table, summary['controllers'])}"
+                     for cell, table in summary["cells"].items())

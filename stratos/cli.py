@@ -43,10 +43,10 @@ def _compare(args) -> int:
 
 def _bench(args) -> int:
     from stratos.api import parse_controller
-    from stratos.bench import markdown, run_suite
+    from stratos.bench import report, run_suite
     summary = run_suite(args.suite, [parse_controller(c) for c in args.controllers], args.out,
                         workers=args.workers or 1, episodes=args.episodes, progress=_progress)
-    print(markdown(summary["pooled"], summary["controllers"]))
+    print(report(summary))
     if not summary["complete"]:
         print("Trial run: not a complete benchmark result.")
     return 0
@@ -58,6 +58,32 @@ def _verify(args) -> int:
     changed = verify_results(Run.load(args.run))
     print("results.json matches the logs" if not changed else f"DIFFERENT: {', '.join(changed)}")
     return 1 if changed else 0
+
+
+def _submit(args) -> int:
+    from stratos.leaderboard import dump_entry, make_submission
+    entry = make_submission(args.directory, args.controller, args.name or args.controller, args.author,
+                            description=args.description, code=args.code, paper=args.paper, logs=args.logs)
+    path = args.out or Path(f"{args.controller}.yaml")
+    if path.exists():
+        raise ValueError(f"{path} exists already")
+    path.write_text(dump_entry(entry), encoding="utf-8")
+    print(f"{path}\nNothing was uploaded. To submit, add this file to leaderboard/ in a pull request.")
+    return 0
+
+
+def _leaderboard(args) -> int:
+    from stratos.leaderboard import board, load_entry, score
+    if not args.check:
+        print(board(args.directory, args.track))
+        return 0
+    entry = load_entry(args.check)
+    if not args.logs:
+        print("The file is valid. Add --logs DIR to recompute it from its logs.")
+        return 0
+    problems = score(entry, args.logs, args.episodes)
+    print("\n".join(problems) if problems else "The results follow from the logs, and the simulator reproduces them.")
+    return int(bool(problems))
 
 
 def _export(args) -> int:
@@ -121,13 +147,31 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = add("bench", _bench, "run a benchmark suite")
     p.add_argument("controllers", nargs="+", metavar="[ID=]NAME[:PATH]")
-    p.add_argument("--suite", default="radiation-grid-v1")
+    p.add_argument("--suite", default="stratos-bench-1.0")
     p.add_argument("--episodes", type=int, help="fewer seeds per cell, for a trial run")
     p.add_argument("--workers", type=int)
     p.add_argument("--out", default="runs/bench", help="run the same command again to continue")
 
     p = add("verify", _verify, "recompute a run's results from its logs")
     p.add_argument("run", type=Path)
+
+    p = add("submit", _submit, "write a leaderboard entry from a finished benchmark")
+    p.add_argument("directory", type=Path, help="the --out directory of `stratos bench`")
+    p.add_argument("controller")
+    p.add_argument("--author", action="append", required=True, help="repeat for more authors")
+    p.add_argument("--name")
+    p.add_argument("--description", default="")
+    p.add_argument("--code")
+    p.add_argument("--paper")
+    p.add_argument("--logs", help="public link to the logs")
+    p.add_argument("--out", type=Path)
+
+    p = add("leaderboard", _leaderboard, "show the leaderboard or check an entry")
+    p.add_argument("directory", type=Path, nargs="?", default=Path("leaderboard"))
+    p.add_argument("--track", default="hard")
+    p.add_argument("--check", type=Path, metavar="FILE")
+    p.add_argument("--logs", type=Path, help="with --check: the submitted benchmark directory")
+    p.add_argument("--episodes", type=int, help="with --logs: episodes per track to simulate again")
 
     p = add("export", _export, "write a run's logs as CSV")
     p.add_argument("run", type=Path)
