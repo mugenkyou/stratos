@@ -5,7 +5,7 @@ stratos serve
 stratos serve --controller heuristic --controller mine=ppo:runs/models/mine
 ```
 
-Open <http://localhost:8000/lab.html>.
+Open <http://localhost:8000/lab.html>. In a source checkout, [build the pages](installation.md#browser-pages) first.
 
 1. **Configure.** Choose the physics, the starting state, the faults or a benchmark track, the diagnosis
    noise, the seeds and two strategies.

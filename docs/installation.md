@@ -26,7 +26,7 @@ For a CUDA build of PyTorch, install PyTorch first from <https://pytorch.org>.
 
 ## Browser pages
 
-A release wheel contains the built pages. In a source checkout, build them once with Node.js 20 or later:
+A release wheel contains the built pages. In a source checkout, build them once with Node.js 20.19, or 22.12 or later:
 
 ```bash
 cd visualization/frontend && npm ci && npm run build

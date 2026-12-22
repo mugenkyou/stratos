@@ -24,7 +24,12 @@ run = st.compare(["heuristic", "diagnose_first"], radiation="high", episodes=5, 
 print(st.table(run))
 ```
 
-To do it in a browser, start `stratos serve` and open <http://localhost:8000/lab.html>.
+To do it in a browser, build the pages once and start the server, then open <http://localhost:8000/lab.html>:
+
+```bash
+cd visualization/frontend && npm ci && npm run build && cd ../..    # once; needs Node.js 20.19, or 22.12 or later
+stratos serve
+```
 
 ## Where to go next
 

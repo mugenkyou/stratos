@@ -25,7 +25,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 |---|---|---|---|---|---|
 | Manifest and central runner | Verified | `runner/` | contracts | | `test_runner.py` |
 | Same manifest, same result | Verified | `runner/` | | another operating system may round the last digits differently | equal logs for 1 and several workers; `test_runner.py` |
-| Same result on two machines | Partial | `runner/` | CI | repeat it on a second computer | Windows logs simulate identically on Linux in Docker, on one computer |
+| Same result on two machines | Partial | `runner/` | CI | repeat it on a second computer | one experiment gave equal logs on Windows and on Linux in Docker, on one computer |
 | Parquet store, audit split, checksums | Verified | `store.py` | | | `test_runner.py` |
 | Recovery, safety and diagnosis metrics, intervals | Verified | `metrics.py` | store | model size and memory use are not measured | hand-made logs; `test_runner.py`, `test_benchmark.py` |
 | Re-score and re-simulate logs | Verified | `leaderboard.py` | runner | cannot prove which program chose the actions | forged entries are found; `test_bench_cli.py` |

@@ -241,7 +241,7 @@ def mission_score(e: Episode) -> float:
 # Aggregation
 # ---------------------------------------------------------------------------
 
-def bootstrap_ci(values: Sequence[float], resamples: int = 10_000, seed: int = 0,
+def bootstrap_ci(values: "Sequence[float] | np.ndarray", resamples: int = 10_000, seed: int = 0,
                  level: float = 0.95) -> Optional[List[float]]:
     """Percentile bootstrap interval of the mean. None with fewer than two values."""
     v = np.asarray(values, dtype=float)

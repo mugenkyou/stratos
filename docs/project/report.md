@@ -46,7 +46,9 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 |---|---|
 | Tests on Windows, Python 3.13 | 631 passed |
 | Tests on Linux in Docker, fresh clone of `e47b0ae`, Python 3.10 and 3.12 | 628 passed, 2 skipped (they need Chrome) on each |
-| Windows logs simulated again on Linux | 10 Hard episodes for each of 6 controllers, no differences |
+| Same experiment on Windows (Python 3.13) and Linux (3.12) | `no_action`, `heuristic`, `diagnose_first` and `ppo_s11`, 3 seeds of 300 steps in high radiation: every logged value is equal, except decision times |
+| Benchmark logs from Windows, played back on Linux | 10 Hard episodes for each of 6 controllers: no difference above 0.000001 |
+| Docker image | builds from a clean clone; OpenEnv and the Lab answer |
 | Coverage without the Streamlit panel | 89% |
 | ruff, mypy | clean |
 | Documentation examples | 19 tests pass, including a PPO run of 5,000 steps |
@@ -59,7 +61,7 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 | Version | Exit criterion in the plan | Ready? |
 |---|---|---|
 | v0.1 Usable | a stranger installs from PyPI and runs the README example | **No.** The code works from a clean install. The licence forbids use, and the package is not on PyPI. |
-| v0.2 Comparable | two people on different machines get identical results | **Nearly.** Windows logs were reproduced on Linux, but on the same computer and not by two people. |
+| v0.2 Comparable | two people on different machines get identical results | **Nearly.** Windows and Linux gave equal logs, but on one computer and not by two people. |
 | v0.3 Public | the full workflow works in the hosted Lab | **No.** It works locally. Hosting, public docs and the licence are open. |
 | v1.0 Community | an outside contributor and an outside maintainer | **No.** This needs a public project first. |
 
@@ -69,6 +71,10 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 2. Accounts and approval for PyPI, the documentation site and a hosted Lab.
 3. The source of `space.bg.mp3` and `earth_daymap.jpg`, or replacements.
 4. A run of the Qwen3 agent, if it should appear on the leaderboard.
+5. Private vulnerability reporting in the repository settings. `SECURITY.md` and the code of conduct rely on it, and
+   outsiders can only use it when the repository is public.
+6. A review of `GOVERNANCE.md`, `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md`. They were drafted for the owner.
+7. A public place for the benchmark logs. They only exist on one computer.
 
 ## Next
 

@@ -56,7 +56,12 @@ obs, reward, terminated, truncated, info = env.step(7)    # diagnose
 print(info["diagnosis"])
 ```
 
-In the browser: run `stratos serve` and open <http://localhost:8000/lab.html>.
+In the browser, build the pages once and start the server, then open <http://localhost:8000/lab.html>:
+
+```bash
+cd visualization/frontend && npm ci && npm run build && cd ../..    # once; needs Node.js 20.19, or 22.12 or later
+stratos serve
+```
 
 ## Your own controller
 
