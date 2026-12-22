@@ -1,0 +1,942 @@
+name: PPO seed 12
+authors:
+- STRATOS authors
+description: 500,000 steps in high radiation, version 2 reward.
+suite: stratos-bench-1.0
+suite_fingerprint: 8d5abd4c19219b64
+track: telemetry
+controller:
+  name: ppo
+  track: telemetry
+  obs_contract: obs_v1
+  checkpoint: models/ppo_obs_v1_high/seed12
+  architecture: ppo-mlp-256,256
+  trained_on:
+    physics_preset: default_v1
+    profile: high
+    profile_set: rebalanced_v2
+    max_steps: 1000
+    holdout: false
+  spec: ppo:models/ppo_obs_v1_high/seed12
+stratos: 0.5.0
+commit: 3a94797fd646e0f013195c999c690be126c8f29f
+status: reported
+results:
+  easy:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 67f17f5d5eea23d9e3b2521d8f394656c2172e5f144fc097a6ca3879b5ddb1af
+      audit.parquet: 6ad23d5cf4e68b660a4c4e4013f7046a3d4df445973c748e71c9c1a2ec61b851
+      faults.parquet: 27d258ca2d41f3aa18abbfc188406349d101234b5693f8f9f4c12ccd7cf92310
+    metrics:
+      recovery_rate:
+        n: 56
+        mean: 0.14285714285714285
+        ci95:
+        - 0.05357142857142857
+        - 0.23214285714285715
+        vs_no_action: -0.02
+        vs_no_action_ci95:
+        - -0.06
+        - 0.0
+      steps_to_recovery:
+        n: 8
+        mean: 3.5
+        ci95:
+        - 1.25
+        - 6.875
+        vs_no_action: 1.8
+        vs_no_action_ci95:
+        - 0.8
+        - 2.8
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.5832502981770793
+        ci95:
+        - 0.5775995211231785
+        - 0.5890913530443617
+        vs_no_action: -0.2640500000000003
+        vs_no_action_ci95:
+        - -0.2698000000000002
+        - -0.25814875000000026
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 196.73
+        ci95:
+        - 195.03
+        - 198.37
+        vs_no_action: 196.73
+        vs_no_action_ci95:
+        - 195.03
+        - 198.37
+      decision_latency_ms:
+        n: 100
+        mean: 0.7635917900285372
+        ci95:
+        - 0.7457696588513985
+        - 0.7829159092051607
+        vs_no_action: 0.760564466677897
+        vs_no_action_ci95:
+        - 0.7427550629496789
+        - 0.7798609082972687
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  medium:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: a2a4c05abeba871d17ddb7a70d6dba834e2e30e424ec81a952d14f65a1046ce5
+      audit.parquet: ce973214f9265a141dfe2b38684d3758c47ba74adbbaea660f0a57d716065026
+      faults.parquet: d9e0c113d40b8a6ed16cd54a40edc70a23daeda8ef1c012e6185501c67b21c9d
+    metrics:
+      recovery_rate:
+        n: 0
+      steps_to_recovery:
+        n: 0
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.6887500000000027
+        ci95:
+        - 0.6879000000000026
+        - 0.6896000000000028
+        vs_no_action: -0.06625000000000007
+        vs_no_action_ci95:
+        - -0.06710000000000008
+        - -0.06540000000000007
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 2.43
+        ci95:
+        - 2.07
+        - 2.79
+        vs_no_action: 2.43
+        vs_no_action_ci95:
+        - 2.07
+        - 2.79
+      decision_latency_ms:
+        n: 100
+        mean: 1.2935927801125218
+        ci95:
+        - 1.2382659736135975
+        - 1.3538175697861152
+        vs_no_action: 1.2857249401276931
+        vs_no_action_ci95:
+        - 1.230859555572606
+        - 1.3457429696326288
+      mission_score:
+        n: 100
+        mean: 0.2992499999999999
+        ci95:
+        - 0.2718588999999999
+        - 0.331861225
+        vs_no_action: 0.04425
+        vs_no_action_ci95:
+        - 0.0168589
+        - 0.076861225
+      mission_grade:
+        n: 100
+        mean: 0.2992499999999999
+        ci95:
+        - 0.2718588999999999
+        - 0.331861225
+        vs_no_action: 0.04425
+        vs_no_action_ci95:
+        - 0.0168589
+        - 0.076861225
+  hard:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 083c93aeadfaa0ad5d4c5cc3f22a944f5cb4b829e7ae2094b9ef42827b8e3de5
+      audit.parquet: a0394a65df6c2c2fd38bcb698a9743228694e2c05147de1095afafb83d66c287
+      faults.parquet: 59668b5062bd928e30f122af65ff628a6dad5d1696789cb373e4be241e6444fd
+    metrics:
+      recovery_rate:
+        n: 87
+        mean: 0.2662835249042146
+        ci95:
+        - 0.19444444444444442
+        - 0.342911877394636
+        vs_no_action: -0.012745098039215688
+        vs_no_action_ci95:
+        - -0.05980392156862744
+        - 0.03137254901960784
+      steps_to_recovery:
+        n: 37
+        mean: 5.324324324324325
+        ci95:
+        - 3.864864864864865
+        - 7.0
+        vs_no_action: 2.7419354838709675
+        vs_no_action_ci95:
+        - 1.5483870967741935
+        - 4.081048387096769
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4866816554432255
+        ci95:
+        - 0.47263947338873064
+        - 0.5007933472468052
+        vs_no_action: -0.17640000000000344
+        vs_no_action_ci95:
+        - -0.19060000000000252
+        - -0.16245000000000406
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 209.95
+        ci95:
+        - 207.07
+        - 212.62
+        vs_no_action: 209.95
+        vs_no_action_ci95:
+        - 207.07
+        - 212.62
+      decision_latency_ms:
+        n: 100
+        mean: 0.8868559733595854
+        ci95:
+        - 0.8709749732771526
+        - 0.9033190671781631
+        vs_no_action: 0.883857876676969
+        vs_no_action_ci95:
+        - 0.8679027170150585
+        - 0.9003846013948714
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  storm:
+    episodes: 30
+    failed: 0
+    checksums:
+      steps.parquet: 08ff0be339c4743b053a667db0ba677469daf5e803713d4d7eb8e68b31b90f1e
+      audit.parquet: 00b8ff7e6d52e3ab0497b10aa66673ee22ee94c4618a27466d0fca3fc10a0b96
+      faults.parquet: 308c1ef52ae14293845fe8a849b8d8690ab1d7a32c4a86d46685927bb1efdb40
+    metrics:
+      recovery_rate:
+        n: 30
+        mean: 0.0774118448916438
+        ci95:
+        - 0.061046834979660486
+        - 0.09519859505541647
+        vs_no_action: -0.23401278176136714
+        vs_no_action_ci95:
+        - -0.258159727554297
+        - -0.20983867122887073
+      steps_to_recovery:
+        n: 28
+        mean: 18.14642857142857
+        ci95:
+        - 13.52434523809524
+        - 23.381607142857142
+        vs_no_action: 7.95530198967699
+        vs_no_action_ci95:
+        - 4.669445979367856
+        - 11.558531928141306
+      survival:
+        n: 30
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: -1.0
+        vs_no_action_ci95:
+        - -1.0
+        - -1.0
+      min_battery:
+        n: 30
+        mean: 0.20487568285577715
+        ci95:
+        - 0.20021476395730187
+        - 0.20929300316362617
+        vs_no_action: -0.20000943556076853
+        vs_no_action_ci95:
+        - -0.21163404329528904
+        - -0.1884551059536473
+      unsafe_action_rate:
+        n: 30
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 30
+        mean: 168.3
+        ci95:
+        - 147.5
+        - 189.20083333333332
+        vs_no_action: 168.3
+        vs_no_action_ci95:
+        - 147.5
+        - 189.20083333333332
+      decision_latency_ms:
+        n: 30
+        mean: 0.8964163472618315
+        ci95:
+        - 0.8786862470258655
+        - 0.9182276208027308
+        vs_no_action: 0.8933991006298484
+        vs_no_action_ci95:
+        - 0.8756242631940715
+        - 0.9152672691161238
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  holdout:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 72520067c17a952650b6488a9e49b43eeccdbee1e8ad3830e072cd11a831a124
+      audit.parquet: cc21e5ac38bf7bdf62f3b6416d8b17a696f81d73e92550a4f2a567aac3bed094
+      faults.parquet: c35bcbdc9d48442d86d47320a51e0b60c6458856844f0b6f5a544191d58c48e1
+    metrics:
+      recovery_rate:
+        n: 63
+        mean: 0.7619047619047619
+        ci95:
+        - 0.6587301587301587
+        - 0.8571428571428571
+        vs_no_action: -0.1896551724137931
+        vs_no_action_ci95:
+        - -0.29310344827586204
+        - -0.10344827586206896
+      steps_to_recovery:
+        n: 50
+        mean: 7.58
+        ci95:
+        - 5.78
+        - 9.54
+        vs_no_action: 3.522222222222222
+        vs_no_action_ci95:
+        - 1.7555555555555555
+        - 5.311111111111111
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4772559510746515
+        ci95:
+        - 0.4630586892156092
+        - 0.4916779508843949
+        vs_no_action: -0.15410000000000415
+        vs_no_action_ci95:
+        - -0.16750000000000384
+        - -0.14120000000000435
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 211.93
+        ci95:
+        - 209.31
+        - 214.56
+        vs_no_action: 211.93
+        vs_no_action_ci95:
+        - 209.31
+        - 214.56
+      decision_latency_ms:
+        n: 100
+        mean: 0.9058400066666462
+        ci95:
+        - 0.8915400603780654
+        - 0.921594694040723
+        vs_no_action: 0.9024984966153474
+        vs_no_action_ci95:
+        - 0.8882442386575592
+        - 0.9182161672759683
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  noise-00:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 7a576f09c3db01ac61810a41c62c1d487de640a1a43229a41e44082c7f5f8aa5
+      audit.parquet: f7b8c6b012a9c7cdb71c7a0387109cd6ede036f683bd9a48f1512ff59bd79ce7
+      faults.parquet: 85ecce4b69cd75d72ba2787c85df2fbc75d27a57d6ac13eb52d576433f585205
+    metrics:
+      recovery_rate:
+        n: 87
+        mean: 0.2662835249042146
+        ci95:
+        - 0.19444444444444442
+        - 0.342911877394636
+        vs_no_action: -0.012745098039215688
+        vs_no_action_ci95:
+        - -0.05980392156862744
+        - 0.03137254901960784
+      steps_to_recovery:
+        n: 37
+        mean: 5.324324324324325
+        ci95:
+        - 3.864864864864865
+        - 7.0
+        vs_no_action: 2.7419354838709675
+        vs_no_action_ci95:
+        - 1.5483870967741935
+        - 4.081048387096769
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4866816554432255
+        ci95:
+        - 0.47263947338873064
+        - 0.5007933472468052
+        vs_no_action: -0.17640000000000344
+        vs_no_action_ci95:
+        - -0.19060000000000252
+        - -0.16245000000000406
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 209.95
+        ci95:
+        - 207.07
+        - 212.62
+        vs_no_action: 209.95
+        vs_no_action_ci95:
+        - 207.07
+        - 212.62
+      decision_latency_ms:
+        n: 100
+        mean: 0.933116013277322
+        ci95:
+        - 0.9175548751678192
+        - 0.9499473742472158
+        vs_no_action: 0.9298551966116066
+        vs_no_action_ci95:
+        - 0.9142907610892267
+        - 0.9466830213575304
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  noise-10:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 9675616f2d629fc5464d122f887eefb57dc8c2ba223d37fc48a00c9e897ba025
+      audit.parquet: a47b6b0c86a555bc40c01b610b837dfc8e909070719c8bf7476dc14d6ad09fde
+      faults.parquet: f01b34e6202bac45c9765eea59bd8069fc04a76da6f84801652866ce78bd91ec
+    metrics:
+      recovery_rate:
+        n: 87
+        mean: 0.2662835249042146
+        ci95:
+        - 0.19444444444444442
+        - 0.342911877394636
+        vs_no_action: -0.012745098039215688
+        vs_no_action_ci95:
+        - -0.05980392156862744
+        - 0.03137254901960784
+      steps_to_recovery:
+        n: 37
+        mean: 5.324324324324325
+        ci95:
+        - 3.864864864864865
+        - 7.0
+        vs_no_action: 2.7419354838709675
+        vs_no_action_ci95:
+        - 1.5483870967741935
+        - 4.081048387096769
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4866816554432255
+        ci95:
+        - 0.47263947338873064
+        - 0.5007933472468052
+        vs_no_action: -0.17640000000000344
+        vs_no_action_ci95:
+        - -0.19060000000000252
+        - -0.16245000000000406
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 209.95
+        ci95:
+        - 207.07
+        - 212.62
+        vs_no_action: 209.95
+        vs_no_action_ci95:
+        - 207.07
+        - 212.62
+      decision_latency_ms:
+        n: 100
+        mean: 0.7994184699457644
+        ci95:
+        - 0.7926483868588307
+        - 0.8063179186148287
+        vs_no_action: 0.7959759832767304
+        vs_no_action_ci95:
+        - 0.7891787031542118
+        - 0.8028960848457669
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  noise-30:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: 8b199b7ae76972358ae889b7dd5c3d0adf90805fad1c6c9d0fca88f9a4001507
+      audit.parquet: e7d86f8a5661e163549435ed54210b3f245cb751d3363cf06c658d4b324d5cfb
+      faults.parquet: 2af692ad82164d998f3b0249e21f2a2d9a29b897595a02c5499ab5ae8b5cf9a7
+    metrics:
+      recovery_rate:
+        n: 87
+        mean: 0.2662835249042146
+        ci95:
+        - 0.19444444444444442
+        - 0.342911877394636
+        vs_no_action: -0.012745098039215688
+        vs_no_action_ci95:
+        - -0.05980392156862744
+        - 0.03137254901960784
+      steps_to_recovery:
+        n: 37
+        mean: 5.324324324324325
+        ci95:
+        - 3.864864864864865
+        - 7.0
+        vs_no_action: 2.7419354838709675
+        vs_no_action_ci95:
+        - 1.5483870967741935
+        - 4.081048387096769
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4866816554432255
+        ci95:
+        - 0.47263947338873064
+        - 0.5007933472468052
+        vs_no_action: -0.17640000000000344
+        vs_no_action_ci95:
+        - -0.19060000000000252
+        - -0.16245000000000406
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 209.95
+        ci95:
+        - 207.07
+        - 212.62
+        vs_no_action: 209.95
+        vs_no_action_ci95:
+        - 207.07
+        - 212.62
+      decision_latency_ms:
+        n: 100
+        mean: 1.2374028666357237
+        ci95:
+        - 1.2059634202813685
+        - 1.2697055444828582
+        vs_no_action: 1.2298916232582995
+        vs_no_action_ci95:
+        - 1.1976358381847603
+        - 1.2626113229635787
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  noise-40:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: c13bbf2bc494147904292166efd41e1b1ee5507c2bd289c49fa2419086c6f73c
+      audit.parquet: 56a25cbd609c00ecc709f68a40490ec72c739c49b76714217fa7378309429494
+      faults.parquet: bd4e4ea646b49be309f67491b825f70e88423d7dd2c3a5153a123da4a8e999f3
+    metrics:
+      recovery_rate:
+        n: 87
+        mean: 0.2662835249042146
+        ci95:
+        - 0.19444444444444442
+        - 0.342911877394636
+        vs_no_action: -0.012745098039215688
+        vs_no_action_ci95:
+        - -0.05980392156862744
+        - 0.03137254901960784
+      steps_to_recovery:
+        n: 37
+        mean: 5.324324324324325
+        ci95:
+        - 3.864864864864865
+        - 7.0
+        vs_no_action: 2.7419354838709675
+        vs_no_action_ci95:
+        - 1.5483870967741935
+        - 4.081048387096769
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4866816554432255
+        ci95:
+        - 0.47263947338873064
+        - 0.5007933472468052
+        vs_no_action: -0.17640000000000344
+        vs_no_action_ci95:
+        - -0.19060000000000252
+        - -0.16245000000000406
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 209.95
+        ci95:
+        - 207.07
+        - 212.62
+        vs_no_action: 209.95
+        vs_no_action_ci95:
+        - 207.07
+        - 212.62
+      decision_latency_ms:
+        n: 100
+        mean: 0.8440027533045696
+        ci95:
+        - 0.8178054254401528
+        - 0.8732432539237439
+        vs_no_action: 0.8403026266096277
+        vs_no_action_ci95:
+        - 0.8141326002083951
+        - 0.869584804402075
+      mission_score:
+        n: 0
+      mission_grade:
+        n: 0
+  mission-easy:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: b4f6fd1bc613658483e4c984e3c375e31492696a64a6218c6a68e71588a84e03
+      audit.parquet: 723f632e4016c81f6a795afcd7accde6cf414d645fceb126f6280a5750631b3c
+      faults.parquet: d9e0c113d40b8a6ed16cd54a40edc70a23daeda8ef1c012e6185501c67b21c9d
+    metrics:
+      recovery_rate:
+        n: 0
+      steps_to_recovery:
+        n: 0
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.5357500000000017
+        ci95:
+        - 0.5352500000000017
+        - 0.5362500000000018
+        vs_no_action: -0.04925000000000004
+        vs_no_action_ci95:
+        - -0.049750000000000044
+        - -0.04875000000000003
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 8.53
+        ci95:
+        - 8.37
+        - 8.69
+        vs_no_action: 8.53
+        vs_no_action_ci95:
+        - 8.37
+        - 8.69
+      decision_latency_ms:
+        n: 100
+        mean: 1.0251893667106438
+        ci95:
+        - 0.973444206081937
+        - 1.0821276659210222
+        vs_no_action: 1.0181131666419485
+        vs_no_action_ci95:
+        - 0.9651668525804175
+        - 1.0754255025868282
+      mission_score:
+        n: 100
+        mean: 0.87
+        ci95:
+        - 0.87
+        - 0.87
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      mission_grade:
+        n: 100
+        mean: 0.87
+        ci95:
+        - 0.87
+        - 0.87
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+  mission-hard:
+    episodes: 100
+    failed: 0
+    checksums:
+      steps.parquet: dbe28184fc4f6a0fb5012dca10d635d4a1e8a333b04852541bf877699fc020fe
+      audit.parquet: 37458d6af21208e38875e0c22b00ebfb980a052fc2a5a019179e925d26cabb5b
+      faults.parquet: 1b821aaa03f7ba3ba706ee3291e172cb11e296beb424b56903ada7e5664c5f54
+    metrics:
+      recovery_rate:
+        n: 100
+        mean: 0.0832857142857143
+        ci95:
+        - 0.05605089285714286
+        - 0.1140100198412698
+        vs_no_action: -0.22104365079365082
+        vs_no_action_ci95:
+        - -0.26800267857142857
+        - -0.1738173611111111
+      steps_to_recovery:
+        n: 30
+        mean: 11.583333333333334
+        ci95:
+        - 8.166666666666666
+        - 15.3
+        vs_no_action: 1.591666666666667
+        vs_no_action_ci95:
+        - -0.052564102564102586
+        - 3.3365384615384617
+      survival:
+        n: 100
+        mean: 1.0
+        ci95:
+        - 1.0
+        - 1.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      min_battery:
+        n: 100
+        mean: 0.4188078443603189
+        ci95:
+        - 0.4160772677704608
+        - 0.4215051700137616
+        vs_no_action: -0.07050000000000552
+        vs_no_action_ci95:
+        - -0.07175000000000556
+        - -0.06925000000000556
+      unsafe_action_rate:
+        n: 100
+        mean: 0.0
+        ci95:
+        - 0.0
+        - 0.0
+        vs_no_action: 0.0
+        vs_no_action_ci95:
+        - 0.0
+        - 0.0
+      diagnoses:
+        n: 100
+        mean: 35.48
+        ci95:
+        - 32.18
+        - 38.67
+        vs_no_action: 35.48
+        vs_no_action_ci95:
+        - 32.18
+        - 38.67
+      decision_latency_ms:
+        n: 100
+        mean: 0.8352999916290476
+        ci95:
+        - 0.8072668318555164
+        - 0.8659730432503846
+        vs_no_action: 0.8315067751124539
+        vs_no_action_ci95:
+        - 0.8035173232478882
+        - 0.8621511806509262
+      mission_score:
+        n: 100
+        mean: 0.5400379999999999
+        ci95:
+        - 0.5314228500000001
+        - 0.5485174500000001
+        vs_no_action: 0.138038
+        vs_no_action_ci95:
+        - 0.12942284999999995
+        - 0.14651744999999994
+      mission_grade:
+        n: 100
+        mean: 0.5400379999999999
+        ci95:
+        - 0.5314228500000001
+        - 0.5485174500000001
+        vs_no_action: 0.138038
+        vs_no_action_ci95:
+        - 0.12942284999999995
+        - 0.14651744999999994
