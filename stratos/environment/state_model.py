@@ -1,9 +1,9 @@
 """
-STRATOS — Phase 1 + 2: Core State Engine + Physics Model Upgrade
+TITAN — Phase 1 + 2: Core State Engine + Physics Model Upgrade
 state_model.py
 
 Phase 2 additions:
-  - Centralized OBS_KEYS (moved here from stratos_env.py)
+    - Centralized OBS_KEYS (moved here from titan_env.py)
   - Physics parameter block (8 named constants)
   - Five dedicated subsystem update functions:
       update_cpu_temperature()  — thermal model
@@ -65,8 +65,8 @@ GAMMA_LATCHUP:    float = 0.35
 DELTA_RECOVERY:   float = 0.10
 
 # Memory model
-ETA_MEMORY_DAMAGE: float = 0.08
-MU_MEMORY_REPAIR:  float = 0.20
+ETA_MEMORY_DAMAGE: float = 0.01  # reduced for easy task achievability
+MU_MEMORY_REPAIR:  float = 0.50  # increased for faster recovery
 
 # Battery model
 SOLAR_CHARGE:     float = 0.15
@@ -143,7 +143,7 @@ class SubsystemState:
     memory_integrity     : SRAM/flash integrity   (Phase 2: physics-driven)
     cpu_load             : processor utilisation  (Phase 2: physics-driven)
 
-    Fault flags (set by stratos_env, reset each step)
+    Fault flags (set by titan_env, reset each step)
     -------------------------------------------------
     seu_flag, latchup_flag, thermal_fault_flag,
     memory_fault_flag, power_fault_flag, recent_fault_count
@@ -467,7 +467,7 @@ class StateTransition:
             - cls.PWR_TEMP_COOLING
         )
 
-        # Flags reset to 0; stratos_env sets them after StateTransition
+        # Flags reset to 0; titan_env sets them after StateTransition
         return SubsystemState(
             battery_level=        new_battery,
             temperature=          new_temperature,
@@ -538,3 +538,5 @@ def clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
     Used inside every subsystem update function to guarantee safe output.
     """
     return max(lo, min(hi, value))
+
+

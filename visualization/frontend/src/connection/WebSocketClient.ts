@@ -1,5 +1,5 @@
 /**
- * WebSocket client for connecting to STRATOS backend
+ * WebSocket client for connecting to TITAN backend
  */
 
 export class WebSocketClient {

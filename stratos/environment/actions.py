@@ -1,5 +1,5 @@
 """
-STRATOS — Phase 3: 7-Action Control System
+TITAN — Phase 3: 7-Action Control System
 actions.py
 
 Expands action space from 4 → 7 discrete actions.  Each action now carries
@@ -12,7 +12,7 @@ Backward-compat aliases keep all Phase 1–3 tests green without editing them:
     REDUCE_LOAD   = LOAD_SHEDDING
     COOLING_MODE  = THERMAL_THROTTLING
 
-Action integer mapping (Discrete(7)):
+Action integer mapping (Discrete(8)):
     0  NO_ACTION         — no intervention
     1  SUBSYSTEM_RESET   — partial reboot; restores CPU and comms
     2  MEMORY_SCRUB      — ECC scrub; repairs memory integrity, small CPU cost
@@ -20,6 +20,7 @@ Action integer mapping (Discrete(7)):
     4  POWER_CYCLE       — hard power cycle; resets voltage/current, battery cost
     5  THERMAL_THROTTLING — aggressive cooling + load shed; highest thermal relief
     6  ISOLATE_SUBSYSTEM — quarantine faulty subsystem; large recovery, load cut
+    7  DIAGNOSE          — passive diagnostic action (no direct state mutation)
 
 Step cycle position:
     1. FaultInjector.sample(state, t)       [Phase 2]
@@ -73,6 +74,7 @@ class ActionType(enum.IntEnum):
     POWER_CYCLE        = 4
     THERMAL_THROTTLING = 5
     ISOLATE_SUBSYSTEM  = 6
+    DIAGNOSE           = 7
 
     # -------- backward-compat aliases --------
     DO_NOTHING  = 0   # alias for NO_ACTION
@@ -116,6 +118,8 @@ class ActionEffect:
     memory_scrub:      bool  = False
     thermal_throttle:  float = 0.0
     power_cycle:       bool  = False
+    diagnostic_fault:  str | None = None
+    diagnostic_severity: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -131,6 +135,8 @@ class ActionEffect:
             "memory_scrub":      self.memory_scrub,
             "thermal_throttle":  self.thermal_throttle,
             "power_cycle":       self.power_cycle,
+            "diagnostic_fault":  self.diagnostic_fault,
+            "diagnostic_severity": int(self.diagnostic_severity),
         }
 
 
@@ -275,6 +281,7 @@ class ActionProcessor:
             ActionType.POWER_CYCLE:        cls._power_cycle,
             ActionType.THERMAL_THROTTLING: cls._thermal_throttling,
             ActionType.ISOLATE_SUBSYSTEM:  cls._isolate_subsystem,
+            ActionType.DIAGNOSE:           cls._diagnose,
         }
         handler = dispatch.get(action)
         if handler is None:
@@ -288,12 +295,7 @@ class ActionProcessor:
     @classmethod
     def _no_action(cls, state: SubsystemState, step: int) -> Tuple[SubsystemState, ActionEffect]:
         """No intervention. State unchanged."""
-        new_state = SubsystemState(
-            battery_level=        state.battery_level,
-            temperature=          state.temperature,
-            cpu_health=           state.cpu_health,
-            communication_health= state.communication_health,
-        )
+        new_state = cls._copy_state(state)
         effect = ActionEffect(
             action_type=ActionType.NO_ACTION, step=step,
         )
@@ -308,13 +310,17 @@ class ActionProcessor:
         """
         Partial reboot: strong CPU recovery, brief comms penalty, battery spike.
         Best when CPU health is critically low.
+        Side-effect: if no fault is currently active → state.cpu_load += 0.12
         """
         c = _Coefficients
-        new_state = SubsystemState(
-            battery_level=        _clamp(state.battery_level        + c.SR_BATTERY_COST),
-            temperature=          _clamp(state.temperature          + c.SR_TEMP_DELTA),
-            cpu_health=           _clamp(state.cpu_health           + c.SR_CPU_RECOVERY),
-            communication_health= _clamp(state.communication_health + c.SR_COMMS_PENALTY),
+        cpu_load_side_effect = 0.12 if not cls._has_active_faults(state) else 0.0
+        new_state = cls._copy_state(
+            state,
+            battery_level=_clamp(state.battery_level + c.SR_BATTERY_COST),
+            temperature=_clamp(state.temperature + c.SR_TEMP_DELTA),
+            cpu_health=_clamp(state.cpu_health + c.SR_CPU_RECOVERY),
+            communication_health=_clamp(state.communication_health + c.SR_COMMS_PENALTY),
+            cpu_load=_clamp(state.cpu_load + cpu_load_side_effect),
         )
         effect = ActionEffect(
             action_type=ActionType.SUBSYSTEM_RESET, step=step,
@@ -334,13 +340,17 @@ class ActionProcessor:
         ECC memory scrub: repairs memory_integrity (via physics contract).
         Small battery cost; increases cpu_load briefly.
         Best after SEU events when memory integrity is degraded.
+        Side-effect: if thermal fault is active → state.power_temperature += 0.08
         """
         c = _Coefficients
-        new_state = SubsystemState(
-            battery_level=        _clamp(state.battery_level        + c.MS_BATTERY_COST),
-            temperature=          _clamp(state.temperature          + c.MS_TEMP_DELTA),
-            cpu_health=           _clamp(state.cpu_health           + c.MS_CPU_DELTA),
-            communication_health= _clamp(state.communication_health + c.MS_COMMS_DELTA),
+        power_temp_side_effect = 0.08 if int(getattr(state, "thermal_fault_flag", 0)) else 0.0
+        new_state = cls._copy_state(
+            state,
+            battery_level=_clamp(state.battery_level + c.MS_BATTERY_COST),
+            temperature=_clamp(state.temperature + c.MS_TEMP_DELTA),
+            cpu_health=_clamp(state.cpu_health + c.MS_CPU_DELTA),
+            communication_health=_clamp(state.communication_health + c.MS_COMMS_DELTA),
+            power_temperature=_clamp(getattr(state, "power_temperature", 0.0) + power_temp_side_effect),
         )
         effect = ActionEffect(
             action_type=ActionType.MEMORY_SCRUB, step=step,
@@ -387,13 +397,17 @@ class ActionProcessor:
         Hard power cycle: resets voltage and current_draw to nominal.
         High battery cost. Comms briefly disrupted.
         Best after latch-up accumulation or persistent over-current.
+        Side-effect: if no power fault is active → state.cpu_load += 0.15
         """
         c = _Coefficients
-        new_state = SubsystemState(
-            battery_level=        _clamp(state.battery_level        + c.PC_BATTERY_COST),
-            temperature=          _clamp(state.temperature          + c.PC_TEMP_DELTA),
-            cpu_health=           _clamp(state.cpu_health           + c.PC_CPU_DELTA),
-            communication_health= _clamp(state.communication_health + c.PC_COMMS_PENALTY),
+        cpu_load_side_effect = 0.15 if not int(getattr(state, "power_fault_flag", 0)) else 0.0
+        new_state = cls._copy_state(
+            state,
+            battery_level=_clamp(state.battery_level + c.PC_BATTERY_COST),
+            temperature=_clamp(state.temperature + c.PC_TEMP_DELTA),
+            cpu_health=_clamp(state.cpu_health + c.PC_CPU_DELTA),
+            communication_health=_clamp(state.communication_health + c.PC_COMMS_PENALTY),
+            cpu_load=_clamp(state.cpu_load + cpu_load_side_effect),
         )
         effect = ActionEffect(
             action_type=ActionType.POWER_CYCLE, step=step,
@@ -444,13 +458,18 @@ class ActionProcessor:
         - communication_health -= IS_COMMS_PENALTY (bus isolation → comms disruption).
         - Large recovery_effect counters latch-up current surges.
         - Small battery cost from isolation relay switching.
+        Side-effect: if fault severity < 2 → state.battery_soc -= 0.10
         """
         c = _Coefficients
-        new_state = SubsystemState(
-            battery_level=        _clamp(state.battery_level        + c.IS_BATTERY_COST),
-            temperature=          _clamp(state.temperature          + c.IS_TEMP_DELTA),
-            cpu_health=           _clamp(state.cpu_health           + c.IS_CPU_DELTA),
-            communication_health= _clamp(state.communication_health + c.IS_COMMS_PENALTY),
+        severity = cls._fault_severity(state)
+        battery_soc_side_effect = -0.10 if severity < 2 else 0.0
+        new_state = cls._copy_state(
+            state,
+            battery_level=_clamp(state.battery_level + c.IS_BATTERY_COST),
+            temperature=_clamp(state.temperature + c.IS_TEMP_DELTA),
+            cpu_health=_clamp(state.cpu_health + c.IS_CPU_DELTA),
+            communication_health=_clamp(state.communication_health + c.IS_COMMS_PENALTY),
+            battery_soc=_clamp(getattr(state, "battery_soc", 0.0) + battery_soc_side_effect),
         )
         effect = ActionEffect(
             action_type=ActionType.ISOLATE_SUBSYSTEM, step=step,
@@ -465,9 +484,63 @@ class ActionProcessor:
     # Utility
     # ------------------------------------------------------------------
 
+    @classmethod
+    def _diagnose(cls, state: SubsystemState, step: int) -> Tuple[SubsystemState, ActionEffect]:
+        """
+        Diagnostic probe action. No direct intervention on plant state.
+        Cost: 0.35 (deduct from reward via action_cost)
+        Effect: find the top active fault, add fault_hint to the info dict
+        If no fault active: add fault_hint: "none" to info dict
+        """
+        new_state = cls._copy_state(state)
+        diagnostic_fault, diagnostic_severity = cls._highest_severity_active_fault(state)
+        fault_hint = diagnostic_fault if diagnostic_fault is not None else "none"
+        effect = ActionEffect(
+            action_type=ActionType.DIAGNOSE, step=step,
+            diagnostic_fault=fault_hint,
+            diagnostic_severity=diagnostic_severity,
+        )
+        return new_state, effect
+
+    @staticmethod
+    def _copy_state(state: SubsystemState, **updates: float) -> SubsystemState:
+        state_dict = state.as_dict()
+        state_dict.update(updates)
+        return SubsystemState(**state_dict).clamp_all()
+
+    @staticmethod
+    def _active_fault_flags(state: SubsystemState) -> Dict[str, int]:
+        return {
+            "seu": int(getattr(state, "seu_flag", 0)),
+            "latchup": int(getattr(state, "latchup_flag", 0)),
+            "thermal": int(getattr(state, "thermal_fault_flag", 0)),
+            "memory": int(getattr(state, "memory_fault_flag", 0)),
+            "power": int(getattr(state, "power_fault_flag", 0)),
+        }
+
+    @classmethod
+    def _has_active_faults(cls, state: SubsystemState) -> bool:
+        return any(cls._active_fault_flags(state).values())
+
+    @classmethod
+    def _fault_severity(cls, state: SubsystemState) -> int:
+        return sum(cls._active_fault_flags(state).values())
+
+    @classmethod
+    def _highest_severity_active_fault(cls, state: SubsystemState) -> Tuple[str | None, int]:
+        active = cls._active_fault_flags(state)
+        if not any(active.values()):
+            return None, 0
+        # Deterministic priority order when multiple active faults share severity.
+        priority = ("power", "thermal", "latchup", "memory", "seu")
+        for fault_name in priority:
+            if active.get(fault_name, 0):
+                return fault_name, 1
+        return None, 0
+
     @staticmethod
     def action_space_size() -> int:
-        """Number of discrete actions (matches gym Discrete(7))."""
+        """Number of discrete actions (matches gym Discrete(8))."""
         # Count only canonical values (not aliases) — IntEnum dedups them
         return len(set(ActionType))
 
@@ -484,6 +557,7 @@ ACTION_COSTS = {
     int(ActionType.POWER_CYCLE):        0.8,
     int(ActionType.THERMAL_THROTTLING): 0.2,
     int(ActionType.ISOLATE_SUBSYSTEM):  1.0,
+    int(ActionType.DIAGNOSE):           0.35,
 }
 """
 Canonical action cost table — single source of truth.

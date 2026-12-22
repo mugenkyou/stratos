@@ -1,5 +1,5 @@
 """
-WebSocket protocol definitions for STRATOS visualization
+WebSocket protocol definitions for TITAN visualization
 """
 
 from dataclasses import dataclass

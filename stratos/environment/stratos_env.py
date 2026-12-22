@@ -1,6 +1,6 @@
 """
-STRATOS — Phase 1 + 2 + 3 + 5: Core State Engine + Fault Injection + Action System
-stratos_env.py
+TITAN — Phase 1 + 2 + 3 + 5: Core State Engine + Fault Injection + Action System
+titan_env.py
 
 Phase 5 additions:
   - StateTransition.step() receives the environment RNG for reproducible noise
@@ -35,11 +35,12 @@ from .state_model import (
 from .fault_injection import FaultInjector, FaultEvent, FaultType
 from .actions import ActionType, ActionProcessor, ActionEffect
 
-# Re-export for any code that imported OBS_KEYS from stratos_env directly
-__all__ = ["StratosEnv", "OBS_KEYS", "OBS_DIM"]
+# Re-export for any code that imported OBS_KEYS from titan_env directly
+    # Re-export for any code that imported OBS_KEYS from TITAN directly
+__all__ = ["TITANEnv", "OBS_KEYS", "OBS_DIM"]
 
 
-class StratosEnv:
+class TITANEnv:
     """
     Discrete-time satellite subsystem simulation environment.
 
@@ -276,6 +277,7 @@ class StratosEnv:
             "fault_event":     fault_event,
             "fault_type":      fault_event.fault_type.name if fault_event else None,
             "fault_subsystem": fault_event.subsystem if fault_event else None,
+            "fault_severity_level": fault_event.severity_level if fault_event else 0,
             "action":          resolved_action.name,
             # Reward components (for RL debugging)
             "reward_survival":        1.0 if not done or not failed else 0.0,
@@ -394,12 +396,33 @@ class StratosEnv:
             "memory_fault_flag":  float(state.memory_fault_flag),
             "power_fault_flag":   float(state.power_fault_flag),
             "recent_fault_count": state.recent_fault_count,
+            # Per-fault severity levels (not part of the gym array)
+            "seu_severity":       0.0,
+            "latchup_severity":   0.0,
+            "thermal_severity":   0.0,
+            "memory_severity":    0.0,
+            "power_severity":     0.0,
+            "severity_level_total": 0.0,
             # Legacy Phase 1 aliases (backward compat — not in gym obs array)
             "battery_level":        state.battery_level,
             "temperature":          state.temperature,
             "cpu_health":           state.cpu_health,
             "communication_health": state.communication_health,
         }
+        if self._injector is not None:
+            active_severity = self._injector.active_fault_severity
+            obs["seu_severity"] = float(active_severity.get(FaultType.SEU, 0))
+            obs["latchup_severity"] = float(active_severity.get(FaultType.LATCH_UP, 0))
+            obs["thermal_severity"] = float(active_severity.get(FaultType.THERMAL_RUNAWAY, 0))
+            obs["memory_severity"] = float(active_severity.get(FaultType.MEMORY_CORRUPTION, 0))
+            obs["power_severity"] = float(active_severity.get(FaultType.POWER_FAULT, 0))
+            obs["severity_level_total"] = float(
+                obs["seu_severity"]
+                + obs["latchup_severity"]
+                + obs["thermal_severity"]
+                + obs["memory_severity"]
+                + obs["power_severity"]
+            )
 
         # Apply telemetry noise to physical channels only
         if self._injector is not None:
@@ -455,10 +478,12 @@ class StratosEnv:
 
     def __repr__(self) -> str:
         return (
-            f"StratosEnv("
+            f"TITANEnv("
             f"step={self._step_count}, done={self._done}, "
             f"battery={self._state.battery_level:.3f}, "
             f"temp={self._state.temperature:.3f}, "
             f"cpu={self._state.cpu_health:.3f}, "
             f"comms={self._state.communication_health:.3f})"
         )
+
+
