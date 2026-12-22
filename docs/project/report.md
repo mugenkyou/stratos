@@ -44,7 +44,9 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 
 | Check | Result |
 |---|---|
-| Tests on Windows, Python 3.13 | 627 passed |
+| Tests on Windows, Python 3.13 | 630 passed |
+| Tests on Linux in Docker, fresh clone, Python 3.10 and 3.12 | 628 passed, 2 skipped (they need Chrome) on each |
+| Windows logs simulated again on Linux | 10 Hard episodes for each of 6 controllers, no differences |
 | Coverage without the Streamlit panel | 89% |
 | ruff, mypy | clean |
 | Documentation examples | 19 tests pass, including a PPO run of 5,000 steps |
@@ -57,7 +59,7 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 | Version | Exit criterion in the plan | Ready? |
 |---|---|---|
 | v0.1 Usable | a stranger installs from PyPI and runs the README example | **No.** The code works from a clean install. The licence forbids use, and the package is not on PyPI. |
-| v0.2 Comparable | two people on different machines get identical results | **Nearly.** Shown for different worker counts and for Windows and Linux on one computer, not by two people. |
+| v0.2 Comparable | two people on different machines get identical results | **Nearly.** Windows logs were reproduced on Linux, but on the same computer and not by two people. |
 | v0.3 Public | the full workflow works in the hosted Lab | **No.** It works locally. Hosting, public docs and the licence are open. |
 | v1.0 Community | an outside contributor and an outside maintainer | **No.** This needs a public project first. |
 

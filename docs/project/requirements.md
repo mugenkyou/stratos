@@ -10,7 +10,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 | Requirement | State | Where | Depends on | Open problems and next change | Accepted when, and how checked |
 |---|---|---|---|---|---|
 | One engine, two named presets | Verified | `environment/state_model.py` | | coefficients are not calibrated | both presets give their stored reference values; `test_benchmark.py` |
-| Linux import and stray files | Verified | whole package | | | suite passes on Linux in Docker (at `23bdf99`; repeat for each release) |
+| Linux import and stray files | Verified | whole package | | | suite passes on Linux in Docker, Python 3.10 and 3.12; repeat for each release |
 | Contracts `obs_v1`, `action_v1` | Verified | `contracts.py` | | | wrong checkpoints and actions are refused; `test_integration.py` |
 | Gymnasium IDs, `check_env` | Verified | `envs.py` | contracts | | Gymnasium's own checker passes; `test_plugins.py` |
 | OpenEnv on the same contract | Verified | `interface/`, `server/` | contracts | | same rewards as Gymnasium; `test_integration.py` |
@@ -25,7 +25,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 |---|---|---|---|---|---|
 | Manifest and central runner | Verified | `runner/` | contracts | | `test_runner.py` |
 | Same manifest, same result | Verified | `runner/` | | another operating system may round the last digits differently | equal logs for 1 and several workers; `test_runner.py` |
-| Same result on two machines | Partial | `runner/` | CI | compare one stored result across the CI systems | reference values pass on Windows and Linux containers of one computer |
+| Same result on two machines | Partial | `runner/` | CI | repeat it on a second computer | Windows logs simulate identically on Linux in Docker, on one computer |
 | Parquet store, audit split, checksums | Verified | `store.py` | | | `test_runner.py` |
 | Recovery, safety and diagnosis metrics, intervals | Verified | `metrics.py` | store | model size and memory use are not measured | hand-made logs; `test_runner.py`, `test_benchmark.py` |
 | Re-score and re-simulate logs | Verified | `leaderboard.py` | runner | cannot prove which program chose the actions | forged entries are found; `test_bench_cli.py` |
@@ -41,7 +41,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 | PPO recipe, four profiles, 5,000-step smoke test | Verified | `training/`, `configs/` | `rl` extra | policies are weak: tune on seeds below 1000 | trains and evaluates; `test_docs.py` |
 | Recurrent PPO | Missing | | `sb3-contrib` | decide after the plain recipe works | a recurrent checkpoint runs in the benchmark |
 | Causal fit and policy | Verified | `causal/` | `causal` extra | learned graphs give fault flags no parents | fits and runs; `test_integration.py` |
-| Language models: mock, timeout, retries | Verified | `controllers/llm.py` | `llm` extra | no hosted model has been run | mock and failing servers; `test_integration.py`, `test_runner.py` |
+| Language models: mock, timeout, retries | Verified | `controllers/llm.py` | `llm` extra | no hosted model has been run | mock model, failing server and slow server; `test_integration.py` |
 | Qwen3-GRPO entry | Blocked | | private weights | the owner must run it and share the logs | an entry that follows from its logs |
 
 ## Lab, plugins and documentation
@@ -60,7 +60,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 | Requirement | State | Where | Depends on | Open problems and next change | Accepted when, and how checked |
 |---|---|---|---|---|---|
 | Lint, types, coverage of 85% | Verified | `pyproject.toml` | | the Streamlit panel (`stratos/ui`) is left out of both | ruff and mypy clean; 89% coverage |
-| CI on three systems, Python 3.10 to 3.13 | Implemented | `.github/workflows/ci.yml` | GitHub Actions | only Python 3.13 on Windows was tested by hand for this version | all jobs are green on GitHub |
+| CI on three systems, Python 3.10 to 3.13 | Implemented | `.github/workflows/ci.yml` | GitHub Actions | tested by hand: Windows with 3.13, Linux with 3.10 and 3.12. macOS was never tested | all jobs are green on GitHub |
 | Wheel and sdist, clean install | Verified | `pyproject.toml`, `MANIFEST.in` | | | installed and used outside the repository, core only |
 | Published on PyPI | Blocked | | licence, the owner's account | reserve `stratos-fdir` | `pip install stratos-fdir` works |
 | Release automation | Missing | | PyPI, docs hosting | add once the accounts exist | a tag publishes a release |
