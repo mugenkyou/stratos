@@ -222,8 +222,8 @@ with st.sidebar:
     )
 
 PROFILES     = ["low", "medium", "high", "storm"]
-REWARD_VERS  = ["v2", "v1"]
-CONFIGS      = ["(CLI mode)", "ppo_low.yaml", "ppo_medium.yaml", "ppo_high.yaml"]
+REWARD_VERS  = ["v2", "v1", "v3"]
+CONFIGS      = ["(CLI mode)", "ppo_low.yaml", "ppo_medium.yaml", "ppo_high.yaml", "ppo_storm.yaml"]
 
 
 # ---------------------------------------------------------------------------
@@ -231,20 +231,13 @@ CONFIGS      = ["(CLI mode)", "ppo_low.yaml", "ppo_medium.yaml", "ppo_high.yaml"
 # ---------------------------------------------------------------------------
 
 def _make_env(profile: str, seed: int, reward_version: str = "v2", max_steps: int = 1000):
-    from stratos.environment import (
-        StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
-    )
-    p = INTENSITY_PROFILES[profile]
-    prof = RadiationProfile(
-        p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
-        seu_mag_range=p.seu_mag_range, latchup_drain_range=p.latchup_drain_range,
-        latchup_heat_range=p.latchup_heat_range,
-        telemetry_noise_max=p.telemetry_noise_max, seed=seed,
-    )
+    from stratos.environment import FaultInjector, StratosGymEnv
+    from stratos.environment.fault_injection import get_profile
     return StratosGymEnv(
-        fault_injector=FaultInjector(prof),
+        fault_injector=FaultInjector(get_profile(profile, seed)),
         max_steps=max_steps,
         reward_version=reward_version,
+        track="privileged",
     )
 
 
@@ -604,19 +597,11 @@ elif page == "Causal RL":
                 with st.spinner("Loading causal policy and running evaluation..."):
                     try:
                         from stratos.causal.scm import PureCausalPolicy
-                        from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile
-                        from stratos.causal.collect_telemetry import _make_profile
                         import numpy as np
 
                         policy = PureCausalPolicy.load(model_path)
 
-                        profile_obj = _make_profile(e_profile, 42)
-                        env = StratosGymEnv(
-                            fault_injector=FaultInjector(profile_obj),
-                            max_steps=int(e_max_steps),
-                            seed=42,
-                            reward_version="v2",
-                        )
+                        env = _make_env(e_profile, 42, max_steps=int(e_max_steps))
 
                         ep_lengths = []
                         ep_rewards = []

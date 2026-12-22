@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TITAN Detailed Analysis Console</title>
+    <title>STRATOS Detailed Analysis Console</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -453,16 +453,17 @@
           padding: 10px;
         }
       }
+          .panel { overflow-y: auto; }
+      [data-sandbox]:disabled { opacity: 0.45; cursor: not-allowed; }
     </style>
   </head>
   <body>
     <div class="page">
       <header class="topbar">
         <div class="brand">
-          <h1>TITAN DETAILED ANALYSIS CONSOLE</h1>
+          <h1>STRATOS DETAILED ANALYSIS CONSOLE</h1>
           <p>
-            Live telemetry, causal response, and fault propagation engineering
-            view
+            <span id="mode-badge" role="status">Connecting…</span>
           </p>
         </div>
         <div class="status-strip">
@@ -484,14 +485,14 @@
           </div>
         </div>
         <div class="top-controls">
-          <select id="profile-select" class="selector">
-            <option value="none">Radiation: Manual</option>
+          <select id="profile-select" data-sandbox class="selector">
+            <option value="none">Radiation: None</option>
             <option value="low">Radiation: Low</option>
             <option value="medium">Radiation: Medium</option>
             <option value="high">Radiation: High</option>
             <option value="storm">Radiation: Solar Storm</option>
           </select>
-          <button id="btn-reset" class="btn">Reset Episode</button>
+          <button id="btn-reset" data-sandbox class="btn">Reset Episode</button>
           <button id="btn-pause" class="btn">Pause</button>
         </div>
       </header>
@@ -560,42 +561,37 @@
             <div
               style="
                 display: grid;
-                grid-template-columns: 1fr 1fr 1fr auto;
+                grid-template-columns: 1fr 1fr auto;
                 gap: 8px;
                 align-items: center;
               "
             >
-              <select id="fault-type" class="selector">
+              <select id="fault-type" data-sandbox class="selector">
                 <option value="SEU">SEU</option>
                 <option value="LATCH_UP">Latch-up</option>
-                <option value="THERMAL">Thermal Runaway</option>
-                <option value="MEMORY">Memory Fault</option>
-                <option value="POWER">Power Fault</option>
+                <option value="THERMAL_RUNAWAY">Thermal Runaway</option>
+                <option value="MEMORY_CORRUPTION">Memory Fault</option>
+                <option value="POWER_FAULT">Power Fault</option>
               </select>
-              <select id="fault-intensity" class="selector">
-                <option value="1">Intensity: Low</option>
-                <option value="2" selected>Intensity: Medium</option>
-                <option value="3">Intensity: High</option>
+              <select id="fault-intensity" data-sandbox class="selector">
+                <option value="1">Severity: Low</option>
+                <option value="2" selected>Severity: Medium</option>
+                <option value="3">Severity: High</option>
               </select>
-              <select id="fault-frequency" class="selector">
-                <option value="500">Burst 0.5s</option>
-                <option value="1000" selected>Burst 1.0s</option>
-                <option value="1500">Burst 1.5s</option>
-              </select>
-              <button id="btn-inject" class="btn">Inject</button>
+              <button id="btn-inject" data-sandbox class="btn">Inject</button>
             </div>
             <div class="impact-grid">
               <div class="impact-chip">
-                <div class="name">Immediate Impact</div>
+                <div class="name">Change per Step</div>
                 <div class="delta" id="impact-immediate">-</div>
               </div>
               <div class="impact-chip">
-                <div class="name">Propagation</div>
+                <div class="name">Fault Rate</div>
                 <div class="delta" id="impact-propagation">-</div>
               </div>
               <div class="impact-chip">
-                <div class="name">Recovery ETA</div>
-                <div class="delta" id="impact-recovery">-</div>
+                <div class="name">Open Faults</div>
+                <div class="delta" id="impact-open">-</div>
               </div>
             </div>
             <div class="chart-block">
@@ -611,7 +607,7 @@
         </section>
 
         <section class="panel agent">
-          <h2>3. Causal RL Agent Visualization</h2>
+          <h2>3. Controller Decision</h2>
           <div class="panel-grid">
             <div class="flow">
               <div class="flow-card">
@@ -630,16 +626,12 @@
               </div>
             </div>
             <div class="chart-block">
-              <h3>Causal Reasoning Graph (Simplified)</h3>
+              <h3>Simulation Flow (illustration)</h3>
               <canvas id="chart-causal" height="120"></canvas>
             </div>
             <div class="chart-block">
               <h3>Reward Progression</h3>
               <canvas id="chart-reward" height="120"></canvas>
-            </div>
-            <div class="chart-block">
-              <h3>Episode Progression</h3>
-              <canvas id="chart-episode" height="100"></canvas>
             </div>
           </div>
         </section>
@@ -676,7 +668,7 @@
               </div>
             </div>
             <div class="chart-block">
-              <h3>Recovery Success / Failure</h3>
+              <h3>Verified Recoveries and Open Faults</h3>
               <canvas id="chart-success" height="120"></canvas>
             </div>
           </div>
@@ -687,7 +679,7 @@
           <div class="panel-grid">
             <div class="metric-bars">
               <div class="bar-row">
-                <div>Fault Recovery Rate</div>
+                <div>Verified Recovery Rate</div>
                 <div class="bar-track">
                   <div id="bar-recovery-rate" class="bar-fill"></div>
                 </div>
@@ -698,26 +690,22 @@
                 <div class="bar-track">
                   <div id="bar-recovery-time" class="bar-fill"></div>
                 </div>
-                <div id="txt-recovery-time">0.0s</div>
+                <div id="txt-recovery-time">-</div>
               </div>
               <div class="bar-row">
-                <div>Success / Failure Ratio</div>
+                <div>Recovered : Open</div>
                 <div class="bar-track">
                   <div id="bar-ratio" class="bar-fill"></div>
                 </div>
                 <div id="txt-ratio">0:0</div>
               </div>
               <div class="bar-row">
-                <div>System Stability Score</div>
+                <div>Health Index (from sensors)</div>
                 <div class="bar-track">
                   <div id="bar-stability" class="bar-fill"></div>
                 </div>
                 <div id="txt-stability">0</div>
               </div>
-            </div>
-            <div class="chart-block">
-              <h3>Failure vs Success Trend</h3>
-              <canvas id="chart-outcomes" height="120"></canvas>
             </div>
           </div>
         </section>
@@ -747,14 +735,14 @@
                   manual
                 </div>
               </div>
-              <button id="btn-radiation-spike" class="btn">
+              <button id="btn-radiation-spike" data-sandbox class="btn">
                 Trigger Spike
               </button>
             </div>
             <div class="impact-grid">
               <div class="impact-chip">
                 <div class="name">Radiation Index</div>
-                <div class="delta" id="env-radiation">20</div>
+                <div class="delta" id="env-radiation">-</div>
               </div>
               <div class="impact-chip">
                 <div class="name">Fault Correlation</div>

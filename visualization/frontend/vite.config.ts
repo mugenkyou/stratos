@@ -1,46 +1,19 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
 
-function decisionRoutePlugin() {
-  return {
-    name: "decision-route",
-    configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const raw = req.url;
-        if (!raw) return next();
-        const path = raw.split("?")[0];
-        if (path === "/decision" || path === "/decision/") {
-          req.url =
-            "/decision.html" + (raw.includes("?") ? "?" + raw.split("?")[1] : "");
-        }
-        next();
-      });
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const raw = req.url;
-        if (!raw) return next();
-        const path = raw.split("?")[0];
-        if (path === "/decision" || path === "/decision/") {
-          req.url =
-            "/decision.html" + (raw.includes("?") ? "?" + raw.split("?")[1] : "");
-        }
-        next();
-      });
-    },
-  };
-}
-
 export default defineConfig({
   root: ".",
   publicDir: "public",
-  plugins: [decisionRoutePlugin()],
   server: {
     port: 5173,
-    open: true,
+    proxy: {
+      "/ws": { target: "ws://localhost:8000", ws: true },
+      "/api": "http://localhost:8000",
+    },
   },
   build: {
-    outDir: "dist",
+    outDir: "../../stratos/server/static",    // served by stratos.server.dashboard
+    emptyOutDir: true,
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),

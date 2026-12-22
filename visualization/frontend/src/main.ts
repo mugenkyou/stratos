@@ -1,6 +1,5 @@
 /**
- * TITAN Earth-Satellite 3D Visualization
- * Main entry point with Causal RL Fault Recovery Chart
+ * STRATOS 3D view: live sandbox or read-only replay of a stored run.
  */
 
 import * as THREE from "three";
@@ -12,6 +11,7 @@ import {
   SatelliteState,
 } from "./satellite/Satellite";
 import { WebSocketClient } from "./connection/WebSocketClient";
+import { applyMode, loadControllers, NO_FLAGS, type Frame } from "./connection/frame";
 import {
   updateTelemetryUI,
   updateFaultUI,
@@ -19,20 +19,6 @@ import {
   updateStatsUI,
 } from "./ui/TelemetryPanel";
 import { initChart, addChartData, resetChart } from "./ui/FaultRecoveryChart";
-import {
-  configureSimulationLoop,
-  startLoop,
-  stopLoop,
-  updateSpeed,
-  type SimMode,
-} from "./simulationLoop";
-import { wsBackendUrl } from "./utils/wsBackendUrl";
-
-function getActionId(data: Record<string, unknown>): number | undefined {
-  if (typeof data.action_id === "number") return data.action_id;
-  if (typeof data.action === "number") return data.action;
-  return undefined;
-}
 
 // Scene setup
 const scene = new THREE.Scene();
@@ -281,9 +267,6 @@ function updateRadiationProfile(profile: string) {
     coronaMaterial.uniforms.glowColor.value = currentRadiationSettings.color;
   }
 
-  console.log(
-    `☀️ Radiation profile: ${profile} - visible=${currentRadiationSettings.visible}`,
-  );
 }
 
 // Stars background
@@ -321,7 +304,6 @@ let satelliteState: SatelliteState = {
     cpu_load: 0.4,
     current_draw: 0.35,
     memory_integrity: 1.0,
-    signal_stability: 0.9,
     voltage: 0.85,
   },
   faults: {
@@ -335,15 +317,14 @@ let satelliteState: SatelliteState = {
   step: 0,
   episode: 1,
   totalReward: 0,
-  faultsRecovered: 0,
+  faultsRecovered: null,
 };
 
-// Simulation state
+// View state
 let isPaused = false;
 let simSpeed = 1;
-let simMode: SimMode = "manual";
 let orbitAngle = 0;
-let currentProfile = "none";
+let radiationShown = "";
 
 const BGM_URL = "/audio/space.bg.mp3";
 let bgmAudio: HTMLAudioElement | null = null;
@@ -392,330 +373,95 @@ async function toggleBackgroundMusic() {
 // Initialize the fault recovery chart
 initChart();
 
-// WebSocket connection
-const wsClient = new WebSocketClient(wsBackendUrl());
+const wsClient = new WebSocketClient();
+const controllerSelect = document.getElementById("ctrl-controller") as HTMLSelectElement;
+const scenarioSelect = document.getElementById("ctrl-scenario") as HTMLSelectElement;
+const speedSelect = document.getElementById("ctrl-speed") as HTMLSelectElement;
 
-configureSimulationLoop({
-  ws: wsClient,
-  getSpeed: () => simSpeed,
-  getMode: () => simMode,
+void loadControllers(controllerSelect);
+
+wsClient.onMessage((frame: Frame) => {
+  applyMode(frame);
+  if (frame.reset || (frame.mode === "replay" && frame.step === 0)) resetChart();
+  if (frame.radiation_profile !== radiationShown) {
+    radiationShown = frame.radiation_profile;
+    updateRadiationProfile(radiationShown);
+    scenarioSelect.value = radiationShown;
+  }
+  if (frame.mode === "sandbox") controllerSelect.value = frame.controller;
+
+  document.getElementById("fault-source")!.textContent = frame.truth ? "(simulator truth)" : "(hidden)";
+
+  satelliteState = {
+    telemetry: { ...satelliteState.telemetry, ...frame.telemetry },
+    faults: frame.truth?.flags ?? NO_FLAGS,
+    action: frame.action_id,
+    step: frame.step,
+    episode: frame.episode,
+    totalReward: frame.total_reward,
+    faultsRecovered: frame.truth ? frame.truth.recovered : null,
+  };
+
+  for (const f of frame.truth?.new_faults ?? []) {
+    addActionLog(frame.step, `FAULT ${f.fault}`, `severity ${f.severity}`, "fault");
+  }
+  if (frame.action_id) addActionLog(frame.step, frame.action_name!, frame.reason, "action");
+  for (const f of frame.truth?.recoveries ?? []) {
+    addActionLog(frame.step, `RECOVERED ${f.fault}`, `verified, ${f.steps_to_recovery} steps`, "recovered");
+  }
+  if (frame.end_reason) addActionLog(frame.step, "EPISODE ENDED", frame.end_reason, "fault");
+
+  addChartData({
+    step: frame.step,
+    faultCount: Object.values(satelliteState.faults).filter(Boolean).length,
+    action: Boolean(frame.action_id),
+    reward: frame.reward,
+    newFault: Boolean(frame.truth?.new_faults.length),
+    recovered: Boolean(frame.truth?.recoveries.length),
+  });
 });
 
-/** Server-driven stepping + your inject buttons. */
-const RANDOM_FAULT_TYPES = [
-  "SEU",
-  "LATCH_UP",
-  "THERMAL",
-  "MEMORY",
-  "POWER",
-] as const;
-const RANDOM_FAULT_MS_BASE = 14000;
-let randomFaultTimer: ReturnType<typeof setInterval> | null = null;
-
-function setInjectPanelVisible(visible: boolean): void {
-  const el = document.getElementById("inject-panel");
-  if (el) el.style.display = visible ? "" : "none";
-}
-
-function stopRandomFaultLoop(): void {
-  if (randomFaultTimer !== null) {
-    clearInterval(randomFaultTimer);
-    randomFaultTimer = null;
-  }
-}
-
-function startRandomFaultLoop(): void {
-  stopRandomFaultLoop();
-  if (simMode !== "auto") return;
-  const period = Math.max(
-    5000,
-    RANDOM_FAULT_MS_BASE / Math.max(0.5, simSpeed),
-  );
-  randomFaultTimer = setInterval(() => {
-    if (simMode !== "auto" || !wsClient.isConnected()) return;
-    const ft =
-      RANDOM_FAULT_TYPES[
-        Math.floor(Math.random() * RANDOM_FAULT_TYPES.length)
-      ];
-    wsClient.send({ action: "inject_fault", fault_type: ft });
-    console.log(`[auto] random inject: ${ft}`);
-  }, period);
-}
-
-/** Manual = resume server broadcast + inject UI; Auto = pause server + client steps + random inject. */
-function applySimTransportMode(): void {
-  if (!wsClient.isConnected()) return;
-  if (simMode === "auto") {
-    wsClient.send({ action: "pause" });
-    setInjectPanelVisible(false);
-    startLoop();
-    startRandomFaultLoop();
-  } else {
-    stopRandomFaultLoop();
-    stopLoop();
-    wsClient.send({ action: "resume" });
-    setInjectPanelVisible(true);
-  }
-}
-
-wsClient.onMessage((data) => {
-  const actionId = getActionId(data as Record<string, unknown>);
-  // Debug: log all incoming data
-  if (data.faults) {
-    const activeFaults = Object.entries(data.faults)
-      .filter(([k, v]) => v)
-      .map(([k]) => k);
-    if (activeFaults.length > 0) {
-      console.log("🔴 Active faults:", activeFaults, data.faults);
-    }
-  }
-
-  // Update satellite state from backend
-  if (data.telemetry) {
-    // Merge telemetry, keeping defaults for missing fields
-    satelliteState.telemetry = {
-      ...satelliteState.telemetry,
-      ...data.telemetry,
-      // Add signal_stability as derived from memory_integrity if not provided
-      signal_stability:
-        data.telemetry.signal_stability ??
-        data.telemetry.memory_integrity ??
-        0.9,
-    };
-  }
-  if (data.faults) {
-    satelliteState.faults = data.faults;
-  }
-
-  // Track fault injection for chart
-  let injectedFaultType: string | undefined = undefined;
-
-  if (actionId !== undefined) {
-    satelliteState.action = actionId;
-    const actionName = String(data.action_name || data.action || "");
-
-    // Check if this is a fault injection (special action -1 or name contains INJECTED)
-    if (actionName.includes("INJECTED") || actionId === -1) {
-      injectedFaultType = actionName
-        .replace("⚡ ", "")
-        .replace(" INJECTED", "");
-      addActionLog(
-        data.step,
-        actionName,
-        data.reason || "",
-      );
-      console.log(`🔴 FAULT INJECTED: ${injectedFaultType}`);
-    }
-    // Check if this is a recovery action (actions 1-6) — log it but DO NOT
-    // increment the recovered counter here. The backend is the source of
-    // truth and now broadcasts `faults_recovered` (only credited when the
-    // action actually matches the active fault type).
-    else if (actionId > 0 && actionId <= 6) {
-      addActionLog(
-        data.step,
-        actionName,
-        data.reason || "causal_rl",
-      );
-      console.log(`🟢 RECOVERY ACTION: ${actionName} (action=${actionId})`);
-    }
-    // Skip logging NO_ACTION to reduce spam
-  }
-  if (data.step !== undefined) {
-    satelliteState.step = data.step;
-  }
-  if (data.reward !== undefined) {
-    satelliteState.totalReward += data.reward;
-  }
-  if (data.episode !== undefined) {
-    satelliteState.episode = data.episode;
-  }
-  if (typeof data.faults_recovered === "number") {
-    satelliteState.faultsRecovered = data.faults_recovered;
-  }
-  if (data.terminated && !data.truncated) {
-    // Satellite failed - reset
-    satelliteState.totalReward = 0;
-    satelliteState.faultsRecovered = 0;
-    resetChart();
-  }
-
-  // Add data to the Causal RL chart on EVERY step
-  if (data.step !== undefined) {
-    const faultCount = Object.values(data.faults || {}).filter((v) => v).length;
-    const isRecoveryAction =
-      actionId !== undefined && actionId > 0 && actionId <= 6;
-    const reward = data.reward || 0;
-
-    // Debug logging for chart data
-    if (faultCount > 0 || isRecoveryAction) {
-      console.log(
-        `📊 Chart data: step=${data.step} faults=${faultCount} recovery=${isRecoveryAction} reward=${reward.toFixed(2)}`,
-      );
-    }
-
-    addChartData(
-      data.step,
-      faultCount,
-      isRecoveryAction,
-      reward,
-      injectedFaultType,
-    );
-  }
-
-  // Debug: log telemetry changes
-  if (data.step && data.step % 50 === 0) {
-    console.log(
-      `[Step ${data.step}] Telemetry:`,
-      data.telemetry,
-      "Faults:",
-      data.faults,
-    );
-  }
+wsClient.onConnection((connected) => {
+  document.getElementById("loading")?.classList.add("hidden");
+  const badge = document.getElementById("mode-badge");
+  if (!connected && badge) badge.textContent = "DISCONNECTED: no live data. Retrying…";
 });
-
-wsClient.onConnect(() => {
-  console.log("Connected to TITAN backend");
-  hideLoading();
-  applySimTransportMode();
-});
-
-wsClient.onDisconnect(() => {
-  console.log("Disconnected from backend - running in demo mode");
-  stopLoop();
-  stopRandomFaultLoop();
-  hideLoading();
-});
-
-// Demo mode - simulate data if no backend (NO RANDOM FAULTS - only manual)
-let demoInterval: number;
-function startDemoMode() {
-  console.log("⚠️ Running in DEMO MODE - backend not connected");
-  demoInterval = setInterval(() => {
-    if (isPaused) return;
-
-    // Only simulate telemetry changes, NO random faults
-    satelliteState.telemetry.battery_soc = Math.max(
-      0.1,
-      satelliteState.telemetry.battery_soc - 0.0005 * simSpeed,
-    );
-    satelliteState.telemetry.cpu_temperature =
-      0.3 + Math.sin(Date.now() / 5000) * 0.05;
-    satelliteState.telemetry.cpu_load =
-      0.4 + Math.sin(Date.now() / 3000) * 0.05;
-
-    // NO RANDOM FAULTS - faults only through manual injection
-    // Faults are injected via the inject buttons which send to backend
-
-    satelliteState.step++;
-  }, 100) as unknown as number;
-}
-
-// Hide loading screen
-function hideLoading() {
-  const loading = document.getElementById("loading");
-  if (loading) {
-    loading.classList.add("hidden");
-  }
-  // Start demo mode if no backend
-  setTimeout(() => {
-    if (!wsClient.isConnected()) {
-      startDemoMode();
-    }
-  }, 2000);
-}
-
-function syncSpeedWidgets(): void {
-  const sel = document.getElementById("ctrl-speed") as HTMLSelectElement | null;
-  if (sel) sel.value = String(simSpeed);
-}
-
-function syncScenarioWidgets(): void {
-  const sel = document.getElementById("ctrl-scenario") as HTMLSelectElement | null;
-  if (sel) sel.value = currentProfile;
-}
-
-function applyScenario(profile: string): void {
-  currentProfile = profile;
-  syncScenarioWidgets();
-  updateRadiationProfile(currentProfile);
-  wsClient.send({ action: "reset", profile: currentProfile });
-  satelliteState.step = 0;
-  satelliteState.totalReward = 0;
-  satelliteState.faultsRecovered = 0;
-  resetChart();
-}
-
-function doReset(): void {
-  wsClient.send({ action: "reset", profile: currentProfile });
-  satelliteState.step = 0;
-  satelliteState.totalReward = 0;
-  satelliteState.faultsRecovered = 0;
-  satelliteState.episode++;
-  resetChart();
-}
-
-syncSpeedWidgets();
-syncScenarioWidgets();
 
 // UI Controls
 document.getElementById("btn-pause")?.addEventListener("click", () => {
   isPaused = !isPaused;
+  wsClient.send({ action: isPaused ? "pause" : "resume" });
   const btn = document.getElementById("btn-pause");
   if (btn) btn.textContent = isPaused ? "▶" : "⏸";
 });
 
-document.getElementById("ctrl-mode")?.addEventListener("change", (e) => {
-  const v = (e.target as HTMLSelectElement).value;
-  simMode = v === "auto" ? "auto" : "manual";
-  applySimTransportMode();
-});
-
-document.getElementById("ctrl-speed")?.addEventListener("change", (e) => {
-  simSpeed = parseFloat((e.target as HTMLSelectElement).value) || 1;
-  syncSpeedWidgets();
+speedSelect.addEventListener("change", () => {
+  simSpeed = parseFloat(speedSelect.value) || 1;
   wsClient.send({ action: "set_speed", speed: simSpeed });
-  updateSpeed();
-  if (simMode === "auto") {
-    startRandomFaultLoop();
-  }
 });
 
 document.getElementById("ctrl-reset")?.addEventListener("click", () => {
-  doReset();
+  wsClient.sendSandbox({ action: "reset" });
 });
 
-document.getElementById("ctrl-scenario")?.addEventListener("change", (e) => {
-  applyScenario((e.target as HTMLSelectElement).value);
-});
+for (const select of [scenarioSelect, controllerSelect]) {
+  select.addEventListener("change", () => {
+    wsClient.sendSandbox({
+      action: "reset",
+      profile: scenarioSelect.value,
+      controller: controllerSelect.value,
+    });
+  });
+}
 
 document.getElementById("btn-music")?.addEventListener("click", () => {
   void toggleBackgroundMusic();
 });
 
-// Individual fault injection buttons
-document.getElementById("btn-inject-seu")?.addEventListener("click", () => {
-  wsClient.send({ action: "inject_fault", fault_type: "SEU" });
-  console.log("🔵 Injecting SEU fault");
-});
-
-document.getElementById("btn-inject-latchup")?.addEventListener("click", () => {
-  wsClient.send({ action: "inject_fault", fault_type: "LATCH_UP" });
-  console.log("🔴 Injecting LATCH_UP fault");
-});
-
-document.getElementById("btn-inject-thermal")?.addEventListener("click", () => {
-  wsClient.send({ action: "inject_fault", fault_type: "THERMAL" });
-  console.log("🟠 Injecting THERMAL fault");
-});
-
-document.getElementById("btn-inject-memory")?.addEventListener("click", () => {
-  wsClient.send({ action: "inject_fault", fault_type: "MEMORY" });
-  console.log("🟢 Injecting MEMORY fault");
-});
-
-document.getElementById("btn-inject-power")?.addEventListener("click", () => {
-  wsClient.send({ action: "inject_fault", fault_type: "POWER" });
-  console.log("🟡 Injecting POWER fault");
+document.querySelectorAll<HTMLButtonElement>(".inject-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    wsClient.sendSandbox({ action: "inject_fault", fault_type: button.dataset.fault, severity: 2 });
+  });
 });
 
 // Animation loop
@@ -800,6 +546,3 @@ window.addEventListener("resize", () => {
 
 // Start
 animate();
-hideLoading();
-
-console.log("🛰️ TITAN Earth-Satellite Simulation initialized");

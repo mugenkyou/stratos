@@ -1,20 +1,17 @@
 /**
  * Telemetry UI updates
- * Based on actual dataset columns from telemetry_causal_rl.csv:
- * - obs_voltage, obs_current_draw, obs_battery_soc
- * - obs_cpu_temperature, obs_power_temperature
- * - obs_memory_integrity, obs_cpu_load
+ * Shows the first seven obs_v1 fields. They are normalised to 0..1 and shown
+ * as a percentage of range, because the simulator defines no physical units.
  */
 
 import { SatelliteState } from '../satellite/Satellite';
 
-// Only include telemetry values that exist in the actual dataset
 const TELEMETRY_CONFIG = [
     { key: 'battery_soc', label: 'Battery SOC', unit: '%', mult: 100, warn: 0.3, danger: 0.15, icon: '🔋' },
-    { key: 'voltage', label: 'Voltage', unit: 'V', mult: 28, warn: 0.7, danger: 0.5, icon: '⚡' },
-    { key: 'current_draw', label: 'Current Draw', unit: 'A', mult: 10, warn: 0.8, danger: 0.95, icon: '📊' },
-    { key: 'cpu_temperature', label: 'CPU Temp', unit: '°C', mult: 100, warn: 0.7, danger: 0.85, icon: '🌡️' },
-    { key: 'power_temperature', label: 'Power Temp', unit: '°C', mult: 100, warn: 0.7, danger: 0.85, icon: '🔥' },
+    { key: 'voltage', label: 'Voltage', unit: '%', mult: 100, warn: 0.7, danger: 0.5, icon: '⚡' },
+    { key: 'current_draw', label: 'Current Draw', unit: '%', mult: 100, warn: 0.8, danger: 0.95, icon: '📊' },
+    { key: 'cpu_temperature', label: 'CPU Temp', unit: '%', mult: 100, warn: 0.7, danger: 0.85, icon: '🌡️' },
+    { key: 'power_temperature', label: 'Power Temp', unit: '%', mult: 100, warn: 0.7, danger: 0.85, icon: '🔥' },
     { key: 'cpu_load', label: 'CPU Load', unit: '%', mult: 100, warn: 0.8, danger: 0.95, icon: '💻' },
     { key: 'memory_integrity', label: 'Memory Integrity', unit: '%', mult: 100, warn: 0.5, danger: 0.15, icon: '💾' },
 ];
@@ -101,61 +98,23 @@ export function updateFaultUI(faults: Record<string, boolean>): void {
     });
 }
 
-const ACTION_NAMES: Record<number, string> = {
-    [-1]: '⚡ FAULT INJECTED',
-    0: 'NO_ACTION',
-    1: '🔧 SUBSYSTEM_RESET',
-    2: '💾 MEMORY_SCRUB',
-    3: '⚡ LOAD_SHEDDING',
-    4: '🔄 POWER_CYCLE',
-    5: '❄️ THERMAL_THROTTLING',
-    6: '🔒 ISOLATE_SUBSYSTEM',
-};
-
-let actionLogEntries: HTMLElement[] = [];
 const MAX_LOG_ENTRIES = 15;
+const LOG_CLASS = { fault: 'fault-inject', action: 'recovery-action', recovered: 'verified-recovery' };
 
-export function addActionLog(step: number, action: string | number, reason: string): void {
-    const logContainer = document.getElementById('action-log');
-    if (!logContainer) return;
-    
-    // Get action name
-    let actionName: string;
-    if (typeof action === 'number') {
-        actionName = ACTION_NAMES[action] || `ACTION_${action}`;
-    } else {
-        actionName = action;
-    }
-    
-    // Skip NO_ACTION entries to reduce clutter (unless reason is interesting)
-    if (actionName === 'NO_ACTION' && reason === 'heuristic') {
-        return;  // Skip boring entries
-    }
-    
-    // Determine color based on action type
-    let entryClass = 'action-entry';
-    if (action === -1 || actionName.includes('INJECTED')) {
-        entryClass += ' fault-inject';
-    } else if (action !== 0 && action !== 'NO_ACTION') {
-        entryClass += ' recovery-action';
-    }
-    
+export function addActionLog(step: number, title: string, detail: string, kind: keyof typeof LOG_CLASS): void {
+    const log = document.getElementById('action-log');
+    if (!log) return;
     const entry = document.createElement('div');
-    entry.className = entryClass;
-    entry.innerHTML = `
-        <span class="step">[${step}]</span>
-        <span class="action">${actionName}</span>
-        <span class="reason">${reason}</span>
-    `;
-    
-    logContainer.insertBefore(entry, logContainer.firstChild);
-    actionLogEntries.unshift(entry);
-    
-    // Remove old entries
-    while (actionLogEntries.length > MAX_LOG_ENTRIES) {
-        const old = actionLogEntries.pop();
-        if (old) logContainer.removeChild(old);
+    entry.className = `action-entry ${LOG_CLASS[kind]}`;
+    // textContent, not innerHTML: a model's reason is untrusted text
+    for (const [name, text] of [['step', `[${step}]`], ['action', title], ['reason', detail]]) {
+        const span = document.createElement('span');
+        span.className = name;
+        span.textContent = text;
+        entry.append(span, ' ');
     }
+    log.prepend(entry);
+    while (log.children.length > MAX_LOG_ENTRIES) log.lastElementChild!.remove();
 }
 
 export function updateStatsUI(state: SatelliteState): void {
@@ -167,5 +126,5 @@ export function updateStatsUI(state: SatelliteState): void {
     if (stepEl) stepEl.textContent = state.step.toString();
     if (episodeEl) episodeEl.textContent = state.episode.toString();
     if (rewardEl) rewardEl.textContent = state.totalReward.toFixed(2);
-    if (recoveredEl) recoveredEl.textContent = state.faultsRecovered.toString();
+    if (recoveredEl) recoveredEl.textContent = state.faultsRecovered === null ? 'hidden' : state.faultsRecovered.toString();
 }

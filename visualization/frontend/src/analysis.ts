@@ -1,7 +1,5 @@
 import { WebSocketClient } from "./connection/WebSocketClient";
-import { wsBackendUrl } from "./utils/wsBackendUrl";
-
-type FaultKey = "seu" | "latchup" | "thermal" | "memory" | "power";
+import { applyMode, NO_FLAGS, type FlagKey as FaultKey, type Frame } from "./connection/frame";
 
 type Telemetry = {
   voltage: number;
@@ -14,34 +12,6 @@ type Telemetry = {
 };
 
 type Faults = Record<FaultKey, boolean>;
-
-type BackendMessage = {
-  step: number;
-  episode: number;
-  telemetry: Telemetry;
-  faults: Faults;
-  action?: number;
-  action_name?: string;
-  reason?: string;
-  reward?: number;
-  totalReward?: number;
-  total_reward?: number;
-  radiation_profile?: string;
-  radiation_intensity?: number;
-  fault_probabilities?: {
-    p_seu: number;
-    p_latchup: number;
-    p_thermal_runaway: number;
-    p_memory_corrupt: number;
-    p_power_fault: number;
-  };
-  recent_fault_count?: number;
-};
-
-type RecoveryWindow = {
-  fault: FaultKey;
-  startStep: number;
-};
 
 type LineSeries = {
   values: number[];
@@ -72,14 +42,6 @@ const FAULT_ORDER: FaultKey[] = [
   "memory",
   "power",
 ];
-const FAULT_LABEL: Record<FaultKey, string> = {
-  seu: "SEU",
-  latchup: "Latch-up",
-  thermal: "Thermal",
-  memory: "Memory",
-  power: "Power",
-};
-
 const history = {
   battery: [] as number[],
   voltage: [] as number[],
@@ -88,24 +50,19 @@ const history = {
   powerTemp: [] as number[],
   cpuLoad: [] as number[],
   memory: [] as number[],
-  reward: [] as number[],
   totalReward: [] as number[],
   radiation: [] as number[],
   faultCount: [] as number[],
   degradation: [] as number[],
-  episode: [] as number[],
-  successCumulative: [] as number[],
-  failureCumulative: [] as number[],
+  recovered: [] as number[],
+  openFaults: [] as number[],
 };
 
-const stats = {
-  injections: 0,
-  recovered: 0,
-  failed: 0,
-  recoveryDurations: [] as number[],
-};
+/** Verified by the server; null when the hidden truth is not shown. */
+let recovered: number | null = 0;
+let open: number | null = 0;
+let recoverySteps: number[] = [];
 
-const recoveryWindows = new Map<FaultKey, RecoveryWindow>();
 let lastTelemetry: Telemetry | null = null;
 let lastStep = 0;
 let paused = false;
@@ -134,7 +91,7 @@ const flowReward = must("flow-reward");
 
 const impactImmediate = must("impact-immediate");
 const impactPropagation = must("impact-propagation");
-const impactRecovery = must("impact-recovery");
+const impactOpen = must("impact-open");
 const actionExplain = must("action-explain");
 
 const faultEvents = must("fault-events");
@@ -167,7 +124,6 @@ const btnPause = mustSel("btn-pause") as HTMLButtonElement;
 
 const faultTypeSelect = mustSel("fault-type") as HTMLSelectElement;
 const faultIntensitySelect = mustSel("fault-intensity") as HTMLSelectElement;
-const faultFrequencySelect = mustSel("fault-frequency") as HTMLSelectElement;
 const btnInject = mustSel("btn-inject") as HTMLButtonElement;
 const btnRadiationSpike = mustSel("btn-radiation-spike") as HTMLButtonElement;
 
@@ -176,36 +132,26 @@ const chartThermal = mustCanvas("chart-thermal");
 const chartCompute = mustCanvas("chart-compute");
 const chartRecovery = mustCanvas("chart-recovery");
 const chartReward = mustCanvas("chart-reward");
-const chartEpisode = mustCanvas("chart-episode");
 const chartSuccess = mustCanvas("chart-success");
-const chartOutcomes = mustCanvas("chart-outcomes");
 const chartRadiation = mustCanvas("chart-radiation");
 const chartDegradation = mustCanvas("chart-degradation");
 const chartCausal = mustCanvas("chart-causal");
 
-const wsClient = new WebSocketClient(wsBackendUrl());
+const wsClient = new WebSocketClient();
 
-wsClient.onConnect(() => {
-  wsStatus.textContent = "ONLINE";
-  wsStatus.style.color = "#23c5a8";
+wsClient.onConnection((connected) => {
+  wsStatus.textContent = connected ? "ONLINE" : "RECONNECTING";
+  wsStatus.style.color = connected ? "#23c5a8" : "#f6b64a";
 });
-
-wsClient.onDisconnect(() => {
-  wsStatus.textContent = "RECONNECTING";
-  wsStatus.style.color = "#f6b64a";
-});
-
-wsClient.onMessage((msg: BackendMessage) => {
-  handleMessage(msg);
-});
+wsClient.onMessage(handleMessage);
 
 profileSelect.addEventListener("change", () => {
   activeProfile = profileSelect.value;
-  wsClient.send({ action: "set_profile", profile: profileSelect.value });
+  wsClient.sendSandbox({ action: "set_profile", profile: profileSelect.value });
 });
 
 btnReset.addEventListener("click", () => {
-  wsClient.send({ action: "reset", profile: profileSelect.value });
+  wsClient.sendSandbox({ action: "reset", profile: profileSelect.value });
 });
 
 btnPause.addEventListener("click", () => {
@@ -215,16 +161,11 @@ btnPause.addEventListener("click", () => {
 });
 
 btnInject.addEventListener("click", () => {
-  const bursts = Number(faultIntensitySelect.value);
-  const spacingMs = Number(faultFrequencySelect.value);
-  const faultType = faultTypeSelect.value;
-  stats.injections += bursts;
-
-  for (let idx = 0; idx < bursts; idx += 1) {
-    window.setTimeout(() => {
-      wsClient.send({ action: "inject_fault", fault_type: faultType });
-    }, idx * spacingMs);
-  }
+  wsClient.sendSandbox({
+    action: "inject_fault",
+    fault_type: faultTypeSelect.value,
+    severity: Number(faultIntensitySelect.value),
+  });
 });
 
 btnRadiationSpike.addEventListener("click", () => {
@@ -234,54 +175,43 @@ btnRadiationSpike.addEventListener("click", () => {
 
   const previousProfile = activeProfile;
   spikeUntil = Date.now() + 9000;
-  wsClient.send({ action: "set_profile", profile: "storm" });
+  wsClient.sendSandbox({ action: "set_profile", profile: "storm" });
 
   window.setTimeout(() => {
-    wsClient.send({ action: "set_profile", profile: previousProfile });
+    wsClient.sendSandbox({ action: "set_profile", profile: previousProfile });
   }, 9000);
 });
 
-function handleMessage(msg: BackendMessage): void {
-  const telemetry = msg.telemetry;
-  const faults = msg.faults;
-  if (!telemetry || !faults) {
-    return;
+function handleMessage(frame: Frame): void {
+  applyMode(frame);
+  if (frame.reset || (frame.mode === "replay" && frame.step === 0)) {
+    Object.values(history).forEach((series) => (series.length = 0));
+    recoverySteps = [];
+    lastSeriesStep = -1;
+    lastTelemetry = null;
   }
+  const telemetry = frame.telemetry as Telemetry;
+  const faults = frame.truth?.flags ?? NO_FLAGS;
+  const actionName = frame.action_name ?? "NO_ACTION";
+  lastStep = frame.step;
+  activeProfile = frame.radiation_profile;
+  profileSelect.value = activeProfile;
+  recovered = frame.truth?.recovered ?? null;
+  open = frame.truth?.open ?? null;
 
-  lastStep = msg.step ?? lastStep;
-  const totalReward = msg.totalReward ?? msg.total_reward ?? 0;
-  activeProfile = msg.radiation_profile ?? activeProfile;
-  if (profileSelect.value !== activeProfile) {
-    profileSelect.value = activeProfile;
-  }
+  statusStep.textContent = String(frame.step);
+  statusEpisode.textContent = String(frame.episode);
+  statusReward.textContent = frame.total_reward.toFixed(2);
 
-  statusStep.textContent = String(msg.step ?? 0);
-  statusEpisode.textContent = String(msg.episode ?? 1);
-  statusReward.textContent = totalReward.toFixed(2);
+  const radiation = frame.radiation_intensity;
+  envProfile.textContent = activeProfile;
+  envRadiation.textContent = radiation === null ? "-" : (radiation * 100).toFixed(1);
 
-  const faultCount = FAULT_ORDER.reduce(
-    (acc, key) => acc + (faults[key] ? 1 : 0),
-    0,
-  );
-  const recentFaultCount = msg.recent_fault_count ?? faultCount / 5;
-  const radiationValue = Math.max(
-    0,
-    Math.min(100, (msg.radiation_intensity ?? 0) * 100),
-  );
-
-  envProfile.textContent = `${activeProfile} (backend)`;
-  envRadiation.textContent = radiationValue.toFixed(1);
-
-  const probs = msg.fault_probabilities;
+  const probs = frame.truth?.probabilities as FaultProbabilities | null | undefined;
   if (probs) {
     lastFaultProbabilities = probs;
-    const pTotal =
-      probs.p_seu +
-      probs.p_latchup +
-      probs.p_thermal_runaway +
-      probs.p_memory_corrupt +
-      probs.p_power_fault;
-    impactPropagation.textContent = `p(sum)=${pTotal.toFixed(3)} from backend model`;
+    const expected = Object.values(probs).reduce((a, b) => a + b, 0);
+    impactPropagation.textContent = `${expected.toFixed(3)} faults expected per step`;
   }
 
   const degradation = clamp01(
@@ -290,9 +220,9 @@ function handleMessage(msg: BackendMessage): void {
       0.25 * telemetry.power_temperature +
       0.15 * telemetry.current_draw,
   );
+  const faultCount = FAULT_ORDER.filter((key) => faults[key]).length;
 
-  const currentStep = msg.step ?? 0;
-  if (currentStep !== lastSeriesStep && currentStep % SERIES_SAMPLE_STEP === 0) {
+  if (frame.step !== lastSeriesStep && frame.step % SERIES_SAMPLE_STEP === 0) {
     push(history.battery, telemetry.battery_soc);
     push(history.voltage, telemetry.voltage);
     push(history.current, telemetry.current_draw);
@@ -300,35 +230,36 @@ function handleMessage(msg: BackendMessage): void {
     push(history.powerTemp, telemetry.power_temperature);
     push(history.cpuLoad, telemetry.cpu_load);
     push(history.memory, telemetry.memory_integrity);
-    push(history.reward, msg.reward ?? 0);
-    push(history.totalReward, totalReward);
-    push(history.radiation, radiationValue / 100);
-    push(history.faultCount, Math.max(0, Math.min(1, recentFaultCount)));
+    pushRaw(history.totalReward, frame.total_reward);
+    push(history.radiation, radiation ?? 0);
+    push(history.faultCount, faultCount / FAULT_ORDER.length);
     push(history.degradation, degradation);
-    push(history.episode, (msg.episode ?? 1) / 20);
-    lastSeriesStep = currentStep;
+    pushRaw(history.recovered, recovered ?? 0);
+    pushRaw(history.openFaults, open ?? 0);
+    lastSeriesStep = frame.step;
     chartsDirty = true;
   }
 
-  trackRecoveryWindows(faults, msg.step ?? 0);
-  updateFlow(
-    telemetry,
-    msg.action_name ?? "NO_ACTION",
-    msg.reward ?? 0,
-    msg.reason ?? "",
-  );
-  updateImpact(telemetry, faults);
-  updateSubsystemMap(telemetry, faults, msg.action_name ?? "NO_ACTION");
+  for (const f of frame.truth?.new_faults ?? []) {
+    addFaultEvent(`Fault: ${f.fault}, severity ${f.severity}`, "critical-text");
+  }
+  for (const f of frame.truth?.recoveries ?? []) {
+    recoverySteps.push(f.steps_to_recovery);
+    addFaultEvent(`Verified recovery: ${f.fault} after ${f.steps_to_recovery} steps`, "");
+  }
+  if (frame.action_id) addFaultEvent(`Action: ${actionName}`, "");
+  if (frame.end_reason) addFaultEvent(`Episode ended: ${frame.end_reason}`, "critical-text");
+
+  flowState.textContent = resolveDominantIssue(telemetry);
+  flowAction.textContent = actionName;
+  flowReward.textContent = frame.reward.toFixed(3);
+  actionExplain.textContent = `${frame.controller}: ${frame.reason || "no reason given"}`;
+
+  updateImpact(telemetry);
+  updateSubsystemMap(telemetry, faults);
   updateAnalytics(degradation);
   updateEnvironmentMetrics();
   scheduleChartRender();
-
-  if (msg.action_name && msg.action_name.includes("INJECTED")) {
-    addFaultEvent(`Injected ${msg.action_name}`, "critical-text");
-  } else if ((msg.action_name ?? "") !== "NO_ACTION" && faultCount > 0) {
-    addFaultEvent(`${msg.action_name} on active fault`, "");
-  }
-
   lastTelemetry = telemetry;
 }
 
@@ -355,97 +286,20 @@ function scheduleChartRender(): void {
   });
 }
 
-function trackRecoveryWindows(faults: Faults, step: number): void {
-  for (const fault of FAULT_ORDER) {
-    const isActive = faults[fault];
-    const existing = recoveryWindows.get(fault);
-
-    if (isActive && !existing) {
-      recoveryWindows.set(fault, { fault, startStep: step });
-    }
-
-    if (!isActive && existing) {
-      const duration = Math.max(1, step - existing.startStep);
-      stats.recovered += 1;
-      stats.recoveryDurations.push(duration / 20);
-      recoveryWindows.delete(fault);
-    }
-  }
-
-  for (const active of recoveryWindows.values()) {
-    if (step - active.startStep > 120) {
-      stats.failed += 1;
-      recoveryWindows.delete(active.fault);
-      addFaultEvent(
-        `${FAULT_LABEL[active.fault]} exceeded recovery window`,
-        "critical-text",
-      );
-    }
-  }
-
-  push(history.successCumulative, stats.recovered);
-  push(history.failureCumulative, stats.failed);
-}
-
-function updateFlow(
-  telemetry: Telemetry,
-  actionName: string,
-  reward: number,
-  reason: string,
-): void {
-  const dominantIssue = resolveDominantIssue(telemetry);
-  flowState.textContent = dominantIssue;
-  flowAction.textContent = actionName;
-  flowReward.textContent = reward.toFixed(3);
-
-  const strategy = explainAction(reason, actionName, telemetry);
-  actionExplain.textContent = strategy;
-}
-
-function updateImpact(telemetry: Telemetry, faults: Faults): void {
+function updateImpact(telemetry: Telemetry): void {
+  impactOpen.textContent = open === null ? "hidden" : String(open);
   if (!lastTelemetry) {
     impactImmediate.textContent = "Awaiting baseline";
-    impactPropagation.textContent = "-";
-    impactRecovery.textContent = "-";
     return;
   }
-
   const tempDelta = telemetry.cpu_temperature - lastTelemetry.cpu_temperature;
   const powerDelta = telemetry.voltage - lastTelemetry.voltage;
-  const memDelta = telemetry.memory_integrity - lastTelemetry.memory_integrity;
-
   impactImmediate.textContent = `dT ${signed(tempDelta)} | dV ${signed(powerDelta)}`;
-
-  const affected = inferSubsystems(faults, telemetry);
-  if (
-    impactPropagation.textContent === "-" ||
-    impactPropagation.textContent === "Contained"
-  ) {
-    impactPropagation.textContent = affected.join(" → ") || "Contained";
-  }
-
-  const activeAges = Array.from(recoveryWindows.values()).map(
-    (x) => lastStep - x.startStep,
-  );
-  if (activeAges.length === 0) {
-    impactRecovery.textContent = "Stable";
-  } else {
-    const eta = Math.max(1, 30 - Math.floor(avg(activeAges)));
-    impactRecovery.textContent = `${eta / 10}s`;
-  }
-
-  if (Math.abs(memDelta) > 0.08) {
-    addFaultEvent(
-      `Memory integrity changed ${signed(memDelta)}`,
-      Math.abs(memDelta) > 0.15 ? "critical-text" : "",
-    );
-  }
 }
 
 function updateSubsystemMap(
   telemetry: Telemetry,
   faults: Faults,
-  actionName: string,
 ): void {
   const powerSeverity = Math.max(
     1 - telemetry.voltage,
@@ -471,40 +325,24 @@ function updateSubsystemMap(
   nodeThermalText.textContent = `CPU ${telemetry.cpu_temperature.toFixed(2)} | PWR ${telemetry.power_temperature.toFixed(2)} | ${faults.thermal ? "THERMAL FAULT" : "cooling"}`;
   nodeComputeText.textContent = `Load ${telemetry.cpu_load.toFixed(2)} | Mem ${telemetry.memory_integrity.toFixed(2)} | ${faults.memory || faults.seu ? "DATA AT RISK" : "coherent"}`;
 
-  if (actionName !== "NO_ACTION") {
-    addFaultEvent(`Action: ${actionName}`, "");
-  }
 }
 
 function updateAnalytics(degradation: number): void {
-  const attempts = Math.max(1, stats.recovered + stats.failed);
-  const recoveryRate = (stats.recovered / attempts) * 100;
-  const avgRecoveryTime =
-    stats.recoveryDurations.length > 0 ? avg(stats.recoveryDurations) : 0;
-  const ratioLabel = `${stats.recovered}:${stats.failed}`;
-  const stability = Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(100 - degradation * 65 - (stats.failed / attempts) * 35),
-    ),
-  );
+  const known = recovered !== null && open !== null;
+  const total = known ? recovered! + open! : 0;
+  const rate = total ? (100 * recovered!) / total : 0;
+  const steps = recoverySteps.length ? avg(recoverySteps) : 0;
+  const health = 100 * (1 - degradation);
 
-  txtRecoveryRate.textContent = `${recoveryRate.toFixed(1)}%`;
-  txtRecoveryTime.textContent = `${avgRecoveryTime.toFixed(1)}s`;
-  txtRatio.textContent = ratioLabel;
-  txtStability.textContent = `${stability}`;
+  txtRecoveryRate.textContent = known ? (total ? `${rate.toFixed(1)}%` : "no faults") : "hidden";
+  txtRecoveryTime.textContent = recoverySteps.length ? `${steps.toFixed(1)} steps` : "-";
+  txtRatio.textContent = known ? `${recovered}:${open}` : "hidden";
+  txtStability.textContent = health.toFixed(0);
 
-  setBar(barRecoveryRate, recoveryRate);
-  setBar(barRecoveryTime, Math.min(100, (avgRecoveryTime / 10) * 100), true);
-  setBar(
-    barRatio,
-    Math.min(
-      100,
-      (stats.recovered / Math.max(1, stats.recovered + stats.failed)) * 100,
-    ),
-  );
-  setBar(barStability, stability);
+  setBar(barRecoveryRate, rate);
+  setBar(barRecoveryTime, Math.min(100, steps), true);
+  setBar(barRatio, rate);
+  setBar(barStability, health);
 }
 
 function updateEnvironmentMetrics(): void {
@@ -558,9 +396,11 @@ function renderAllCharts(): void {
     ],
   );
 
+  const top = Math.max(1, ...history.recovered, ...history.openFaults);
+  const scaled = (values: number[]) => values.map((v) => v / top);
   drawLineChart(chartRecovery, [
     { values: history.faultCount, color: "#ff646e" },
-    { values: history.successCumulative.map(scaleToWindow), color: "#4de1b2" },
+    { values: scaled(history.recovered), color: "#4de1b2" },
   ]);
   drawLineChart(chartReward, [
     {
@@ -569,14 +409,9 @@ function renderAllCharts(): void {
       width: 2.2,
     },
   ]);
-  drawLineChart(chartEpisode, [{ values: history.episode, color: "#6fb8ff" }]);
   drawLineChart(chartSuccess, [
-    { values: history.successCumulative.map(scaleToWindow), color: "#4de1b2" },
-    { values: history.failureCumulative.map(scaleToWindow), color: "#ff646e" },
-  ]);
-  drawLineChart(chartOutcomes, [
-    { values: history.successCumulative.map(scaleToWindow), color: "#51b7ff" },
-    { values: history.failureCumulative.map(scaleToWindow), color: "#ff8b74" },
+    { values: scaled(history.recovered), color: "#4de1b2" },
+    { values: scaled(history.openFaults), color: "#ff646e" },
   ]);
   drawLineChart(chartRadiation, [
     { values: history.radiation, color: "#ffd267" },
@@ -747,48 +582,6 @@ function drawCausalGraph(
   });
 }
 
-function explainAction(
-  reason: string,
-  actionName: string,
-  telemetry: Telemetry,
-): string {
-  const reasonMap: Record<string, string> = {
-    manual_injection: "Manual fault injection issued from console.",
-    manual_override: "Manual action override executed from operator control.",
-    fault_visible:
-      "Fault-hold mode active; policy temporarily forced to NO_ACTION.",
-    heuristic:
-      "Heuristic fallback policy active because causal policy is unavailable.",
-  };
-
-  if (reason && reasonMap[reason]) {
-    return `${reasonMap[reason]} Current action: ${actionName.replaceAll("_", " ")}.`;
-  }
-
-  if (reason) {
-    return `Policy reason: ${reason}. Current action: ${actionName.replaceAll("_", " ")}.`;
-  }
-
-  const lowMem = telemetry.memory_integrity < 0.35;
-  const highTemp =
-    telemetry.cpu_temperature > 0.75 || telemetry.power_temperature > 0.75;
-  const powerRisk = telemetry.voltage < 0.35 || telemetry.current_draw > 0.8;
-
-  if (actionName.includes("MEMORY")) {
-    return "Memory path prioritized: corruption signal dominated expected reward penalty.";
-  }
-  if (actionName.includes("THERMAL")) {
-    return "Thermal throttling selected: projected overheating risk exceeded compute throughput benefit.";
-  }
-  if (actionName.includes("POWER")) {
-    return "Power-cycle selected: bus instability and current surge crossed protection threshold.";
-  }
-  if (lowMem || highTemp || powerRisk) {
-    return "Agent in watch mode: elevated risk detected but waiting for stronger causal confirmation.";
-  }
-  return "Nominal policy branch active: preserving efficiency and maintaining mission stability.";
-}
-
 function resolveDominantIssue(telemetry: Telemetry): string {
   if (telemetry.memory_integrity < 0.3) {
     return "Memory Integrity Collapse";
@@ -803,24 +596,6 @@ function resolveDominantIssue(telemetry: Telemetry): string {
     return "Compute Stress";
   }
   return "Nominal Trajectory";
-}
-
-function inferSubsystems(faults: Faults, telemetry: Telemetry): string[] {
-  const links: string[] = [];
-  if (faults.power || telemetry.voltage < 0.35) {
-    links.push("Power");
-  }
-  if (
-    faults.thermal ||
-    telemetry.cpu_temperature > 0.75 ||
-    telemetry.power_temperature > 0.75
-  ) {
-    links.push("Thermal");
-  }
-  if (faults.memory || faults.seu || telemetry.memory_integrity < 0.5) {
-    links.push("Compute");
-  }
-  return links;
 }
 
 function applyNode(
@@ -857,7 +632,9 @@ function setBar(el: HTMLElement, percent: number, inverse = false): void {
 function addFaultEvent(message: string, cls: string): void {
   const item = document.createElement("div");
   item.className = `fault-item ${cls}`.trim();
-  item.innerHTML = `<strong>T+${lastStep}</strong> ${message}`;
+  const step = document.createElement("strong");
+  step.textContent = `T+${lastStep}`;
+  item.append(step, ` ${message}`);
   faultEvents.prepend(item);
 
   while (faultEvents.children.length > 18) {
@@ -868,15 +645,6 @@ function addFaultEvent(message: string, cls: string): void {
 function signed(value: number): string {
   const sign = value >= 0 ? "+" : "";
   return `${sign}${value.toFixed(3)}`;
-}
-
-function scaleToWindow(value: number): number {
-  const max = Math.max(
-    1,
-    ...history.successCumulative,
-    ...history.failureCumulative,
-  );
-  return value / max;
 }
 
 function scaleReward(value: number): number {
@@ -921,7 +689,11 @@ function avg(values: number[]): number {
 }
 
 function push(buffer: number[], value: number): void {
-  buffer.push(clamp01(value));
+  pushRaw(buffer, clamp01(value));
+}
+
+function pushRaw(buffer: number[], value: number): void {
+  buffer.push(value);
   if (buffer.length > MAX_POINTS) {
     buffer.shift();
   }

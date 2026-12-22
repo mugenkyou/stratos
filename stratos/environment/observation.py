@@ -25,8 +25,11 @@ class TelemetryObserver:
 
     def __init__(self, max_steps: int, radiation: float = 0.0) -> None:
         self._max_steps = max(int(max_steps), 1)
-        self._sigma = 0.01 + 0.03 * float(radiation)
+        self.set_radiation(radiation)
         self.reset(None)
+
+    def set_radiation(self, radiation: float) -> None:
+        self._sigma = 0.01 + 0.03 * float(radiation)
 
     def reset(self, rng: Optional[np.random.Generator]) -> None:
         self._rng = rng if rng is not None else np.random.default_rng()

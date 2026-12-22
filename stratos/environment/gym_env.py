@@ -161,6 +161,12 @@ class StratosGymEnv(gym.Env):
         """The current step as privileged_v1, whatever track this environment serves."""
         return np.array([self._raw[k] for k in PRIVILEGED_V1.names], dtype=np.float32)
 
+    def set_profile(self, profile) -> None:
+        """Change the radiation in the middle of an episode. For interactive use."""
+        self._injector.set_profile(profile)
+        self._radiation_intensity = self._compute_radiation_intensity()
+        self._observer.set_radiation(self._radiation_intensity)
+
     @property
     def core(self) -> StratosEnv:
         """The simulator itself: true state, history and fault log."""

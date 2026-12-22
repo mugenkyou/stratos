@@ -530,6 +530,7 @@ class FaultInjector:
         )
         self._severity_increment_prob = float(_clamp(severity_increment_prob, lo=0.0, hi=1.0))
         self._active_fault_severity: Dict[FaultType, int] = {}
+        self._forced: Dict[FaultType, int] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -545,6 +546,7 @@ class FaultInjector:
         self._make_rngs()
         self._fault_log = []
         self._active_fault_severity = {}
+        self._forced = {}
 
     def sample(
         self,
@@ -578,9 +580,12 @@ class FaultInjector:
         for f in STATE_FAULTS:
             if self._is_holdout_during_training(f):
                 rolled[f] = False
+        forced, self._forced = self._forced, {}
+        rolled.update(dict.fromkeys(forced, True))
 
         new_state = replace(state)
-        severity_levels = self._update_active_fault_severity(state, rolled, scheduled)
+        severity_levels = {**self._update_active_fault_severity(state, rolled, scheduled), **forced}
+        self._active_fault_severity.update(forced)
 
         primary_event: Optional[FaultEvent] = None
         appliers = (
@@ -593,7 +598,8 @@ class FaultInjector:
         for fault, apply in appliers:
             if not rolled[fault]:
                 continue
-            rng = np.random.default_rng(scheduled[fault].key) if scheduled else self._rng
+            planned = scheduled is not None and fault in scheduled
+            rng = np.random.default_rng(scheduled[fault].key) if planned else self._rng
             new_state, event = apply(new_state, step, severity_levels.get(fault, 1), rng)
             self._fault_log.append(event)
             if primary_event is None:
@@ -629,99 +635,20 @@ class FaultInjector:
         self._fault_log.append(event)
         return noise
 
-    def inject_manual(
-        self,
-        fault_type: FaultType,
-        state: SubsystemState,
-        step: Optional[int] = None,
-        magnitude: float = 1.0,
-    ) -> Tuple[SubsystemState, FaultEvent]:
+    def force(self, fault: FaultType, severity: int = 1) -> None:
         """
-        Manually inject a fault into the state (for user-triggered events).
-        
-        Parameters
-        ----------
-        fault_type : FaultType
-            The type of fault to inject
-        state : SubsystemState
-            The current state to perturb
-        step : int, optional
-            Simulation step (defaults to current fault log length)
-        magnitude : float, optional
-            Per with the magnitude factor (0.0-1.0), affects fault severity
-            
-        Returns
-        -------
-        (new_state, fault_event) : Tuple[SubsystemState, FaultEvent]
+        Make a fault fire on the next step, through the same code as any other
+        fault. For interactive use; a benchmark places faults in its schedule.
         """
-        if step is None:
-            step = len(self._fault_log)
-        
-        new_state = replace(state)
+        if fault not in STATE_FAULTS:
+            raise ValueError(f"{fault.value} cannot be injected")
+        if not 1 <= int(severity) <= 3:
+            raise ValueError(f"severity must be 1, 2 or 3, got {severity}")
+        self._forced[fault] = int(severity)
 
-        # Apply based on type
-        if fault_type == FaultType.SEU:
-            lo, hi = self._profile.seu_mag_range
-            mag = float(self._rng.uniform(lo, hi)) * magnitude
-            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
-            new_state.seu_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.SEU, step=step,
-                subsystem="processing", magnitude=mag, severity_level=1,
-            )
-        elif fault_type == FaultType.LATCH_UP:
-            d_lo, d_hi = self._profile.latchup_drain_range
-            h_lo, h_hi = self._profile.latchup_heat_range
-            drain = float(self._rng.uniform(d_lo, d_hi)) * magnitude
-            heat = float(self._rng.uniform(h_lo, h_hi)) * magnitude
-            new_state.battery_level = _clamp(new_state.battery_level - drain)
-            new_state.temperature = _clamp(new_state.temperature + heat)
-            new_state.latchup_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.LATCH_UP, step=step,
-                subsystem="power+thermal", magnitude=max(drain, heat), severity_level=1,
-            )
-        elif fault_type == FaultType.THERMAL_RUNAWAY:
-            rate = self._profile.thermal_runaway_rate * magnitude
-            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
-            new_state.cpu_temperature = _clamp(new_state.cpu_temperature + mag)
-            new_state.thermal_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.THERMAL_RUNAWAY, step=step,
-                subsystem="thermal", magnitude=mag, severity_level=1,
-            )
-        elif fault_type == FaultType.MEMORY_CORRUPTION:
-            rate = self._profile.memory_corruption_rate * magnitude
-            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
-            new_state.memory_integrity = _clamp(new_state.memory_integrity - mag)
-            new_state.memory_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.MEMORY_CORRUPTION, step=step,
-                subsystem="memory", magnitude=mag, severity_level=1,
-            )
-        elif fault_type == FaultType.POWER_FAULT:
-            vn = self._profile.power_fault_voltage_noise * magnitude
-            drain = self._profile.power_fault_battery_drain * magnitude
-            noise = float(self._rng.uniform(-vn, vn))
-            new_state.voltage = _clamp(new_state.voltage + noise)
-            new_state.battery_soc = _clamp(new_state.battery_soc - drain)
-            new_state.power_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.POWER_FAULT, step=step,
-                subsystem="power", magnitude=abs(noise) + drain, severity_level=1,
-            )
-        else:
-            # Fallback: treat as SEU
-            lo, hi = self._profile.seu_mag_range
-            mag = float(self._rng.uniform(lo, hi)) * magnitude
-            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
-            event = FaultEvent(
-                fault_type=fault_type, step=step,
-                subsystem="unknown", magnitude=mag, severity_level=1,
-            )
-        
-        self._fault_log.append(event)
-        return new_state, event
+    def set_profile(self, profile: RadiationProfile) -> None:
+        """Change the radiation in the middle of an episode. For interactive use."""
+        self._profile = profile
 
     def compute_probabilities(self, state: SubsystemState) -> Dict[str, float]:
         """

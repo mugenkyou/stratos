@@ -1,15 +1,16 @@
+"""Record a telemetry dataset. telemetry_causal_rl.* in this folder is the historical one."""
 
 from stratos.research.dataset.trajectory_logger import DatasetBuilder
 import pickle
 
 
 
-def generate_telemetry_dataset(env, policy, n_episodes=100, out_prefix="telemetry_causal_rl"):
+def generate_telemetry_dataset(env, policy, n_episodes=100, out_prefix="telemetry_new"):
     builder = DatasetBuilder(env)
     df = builder.collect(
         n_episodes=n_episodes,
         policy=policy,
-        policy_name="causal_rl"
+        policy_name=policy.__name__
     )
     # Save as CSV
     df.to_csv(f"{out_prefix}.csv", index=False)
@@ -23,8 +24,8 @@ if __name__ == "__main__":
     from stratos.environment import StratosGymEnv
     from stratos.research.policies import heuristic_policy
 
-    env = StratosGymEnv()
+    env = StratosGymEnv(track="privileged")
     policy = heuristic_policy
 
-    generate_telemetry_dataset(env, policy, n_episodes=100, out_prefix="telemetry_causal_rl")
+    generate_telemetry_dataset(env, policy, n_episodes=100, out_prefix="telemetry_new")
 

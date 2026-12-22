@@ -95,6 +95,7 @@ class Episode:
     reason: str = ""
     max_steps: int = 0
     mission: Optional[str] = None
+    cell: str = ""                      # benchmark cell, when several are pooled
     cache: Dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -276,25 +277,35 @@ def summarise(episodes: Sequence[Episode], metrics: Sequence[str],
     seeds. A metric that is undefined for an episode is left out of that metric
     and shows as a smaller n. An episode that ended in an error counts as not
     survived, and is listed in n_failed.
+
+    n counts seeds. Cells of a benchmark reuse the same seeds, so their
+    episodes are not independent: they are averaged per seed before the
+    spread and the intervals are computed.
     """
-    table: Dict[str, Dict[int, Dict[str, float]]] = {}
+    table: Dict[str, Dict[tuple, Dict[str, float]]] = {}
     for e in episodes:
-        table.setdefault(e.controller, {})[e.seed] = {m: METRICS[m](e) for m in metrics}
+        table.setdefault(e.controller, {})[e.seed, e.cell] = {m: METRICS[m](e) for m in metrics}
+
+    def by_seed(rows: Mapping[tuple, float]) -> np.ndarray:
+        groups: Dict[int, List[float]] = {}
+        for (seed, _), value in rows.items():
+            if np.isfinite(value):
+                groups.setdefault(seed, []).append(value)
+        return np.array([np.mean(groups[s]) for s in sorted(groups)], dtype=float)
 
     out: Dict[str, Any] = {}
-    for name, by_seed in table.items():
+    for name, rows in table.items():
         own = [e for e in episodes if e.controller == name]
         out[name] = {
             "episodes": len(own),
             "n_failed": sum(e.status != "completed" for e in own),
             "faults": outcome_counts([f for e in own for f in e.faults]),
-            "metrics": {m: _stats(np.array([r[m] for r in by_seed.values()], dtype=float))
-                        for m in metrics},
+            "metrics": {m: _stats(by_seed({k: r[m] for k, r in rows.items()})) for m in metrics},
         }
         if reference and reference in table and name != reference:
-            shared = sorted(by_seed.keys() & table[reference].keys())
+            base = table[reference]
             out[name]["versus"] = {"reference": reference, "metrics": {
-                m: _stats(np.array([by_seed[s][m] - table[reference][s][m] for s in shared], dtype=float))
+                m: _stats(by_seed({k: rows[k][m] - base[k][m] for k in rows if k in base}))
                 for m in metrics
             }}
     return out

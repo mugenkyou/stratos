@@ -6,6 +6,10 @@ Compares a trained PPO agent against baseline policies (no_action, random,
 heuristic) using the existing ExperimentRunner infrastructure. Results
 are saved in runs/<experiment_name>/ with full dataset + metadata + summary.
 
+This is the training-time check used by the control panel. Its fault recovery
+rate is the share of fault steps followed by a clean step. For results with
+verified recovery and paired faults, use `stratos run` or `stratos bench`.
+
 Usage:
     python training/evaluate_rl_policy.py \\
         --model-path runs/models/ppo_medium_seed42 \\
@@ -29,11 +33,12 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import numpy as np
-from stable_baselines3 import PPO
 
 from stratos.environment import (
-    StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
+    StratosGymEnv, FaultInjector,
 )
+from stratos.environment.fault_injection import get_profile
+from stratos.controllers import make_controller
 from stratos.research.experiments import ExperimentRunner
 from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
 
@@ -59,7 +64,7 @@ parser.add_argument("--experiment-name",   default="rl_vs_baselines",
 parser.add_argument("--max-steps",         type=int, default=1000,
                     help="Max steps per episode")
 parser.add_argument("--reward-version",    default="v2",
-                    choices=["v1", "v2"],
+                    choices=["v1", "v2", "v3"],
                     help="Reward version used for evaluation (v2 default)")
 args = parser.parse_args()
 
@@ -74,29 +79,17 @@ if not os.path.exists(model_file):
 # Environment
 # ---------------------------------------------------------------------------
 
-p = INTENSITY_PROFILES[args.radiation_profile]
-profile = RadiationProfile(
-    p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
-    seu_mag_range=p.seu_mag_range, latchup_drain_range=p.latchup_drain_range,
-    latchup_heat_range=p.latchup_heat_range,
-    telemetry_noise_max=p.telemetry_noise_max, seed=args.seed,
-)
+agent = make_controller(f"ppo:{model_path}")    # checks the checkpoint's contract
 env = StratosGymEnv(
-    fault_injector=FaultInjector(profile),
+    fault_injector=FaultInjector(get_profile(args.radiation_profile)),
     max_steps=args.max_steps,
     reward_version=args.reward_version,
+    track=agent.track,
 )
 
-# ---------------------------------------------------------------------------
-# PPO policy wrapper  →  callable(obs: np.ndarray) -> int
-# ---------------------------------------------------------------------------
-
-model = PPO.load(model_path, env=env)
 
 def ppo_policy(obs: np.ndarray) -> int:
-    """Wraps PPO.predict() into the standard policy(obs)->int interface."""
-    action, _ = model.predict(obs, deterministic=True)
-    return int(action)
+    return int(agent.act(obs, {"step": 0, "diagnosis": None}))
 
 ppo_policy.__name__ = "ppo_agent"
 

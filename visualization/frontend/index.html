@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TITAN - Earth Satellite Simulation</title>
+    <title>STRATOS - Earth Satellite Simulation</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='50' font-size='48'%3E%F0%9F%9B%B0%EF%B8%8F%3C/text%3E%3C/svg%3E"
@@ -567,27 +567,27 @@
       #top-sim-bar .top-sim-links a:hover {
         text-decoration: underline;
       }
+          #controls { top: auto; bottom: 20px; left: 50%; right: auto; transform: translateX(-50%); }
+      .stat-row { gap: 12px; }
+      #mode-badge { padding: 2px 8px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; }
+      body.read-only #inject-panel { display: none; }
+      [data-sandbox]:disabled { opacity: 0.45; cursor: not-allowed; }
+      .action-entry.verified-recovery .action { color: #44ff88; font-weight: 700; }
     </style>
   </head>
   <body>
     <!-- Loading Screen -->
     <div id="loading">
       <div class="loading-spinner"></div>
-      <h1>TITAN</h1>
+      <h1>STRATOS</h1>
       <p>Initializing Earth-Satellite Simulation...</p>
     </div>
 
     <!-- Phase 1: simulation mode / speed (client AUTO loop) -->
     <div id="top-sim-bar">
       <label>
-        Mode
-        <select
-          id="ctrl-mode"
-          title="Manual: you inject faults with the side buttons; server runs the sim so agents recover. Auto: random faults are injected for you; client steps the sim."
-        >
-          <option value="manual" selected>Manual (inject buttons)</option>
-          <option value="auto">Auto (random faults)</option>
-        </select>
+        Controller
+        <select id="ctrl-controller" data-sandbox title="Changing the controller starts a new episode"></select>
       </label>
       <label>
         Speed
@@ -598,21 +598,18 @@
           <option value="4">4x</option>
         </select>
       </label>
-      <button type="button" id="ctrl-reset" title="Reset episode">Reset</button>
+      <button type="button" id="ctrl-reset" data-sandbox title="Reset episode">Reset</button>
       <label>
         Scenario
-        <select id="ctrl-scenario" title="Radiation / fault scenario">
-          <option value="none">None (manual only)</option>
+        <select id="ctrl-scenario" data-sandbox title="Radiation / fault scenario">
+          <option value="none">None (inject by hand)</option>
           <option value="low">Low radiation</option>
           <option value="medium">Medium radiation</option>
           <option value="high">High radiation</option>
           <option value="storm">Solar storm</option>
         </select>
       </label>
-      <label>
-        <input type="checkbox" id="ctrl-explain" title="Reserved for future explain mode" />
-        Explain
-      </label>
+      <span id="mode-badge" role="status">Connecting…</span>
       <span class="top-sim-links">
         <a href="/decision.html" id="nav-decision" title="Agent decision view">Decision</a>
         <a href="/analysis.html" title="Analysis console">Analysis</a>
@@ -630,7 +627,7 @@
 
     <!-- Fault Panel -->
     <div id="fault-panel">
-      <h2>⚠️ Fault Status</h2>
+      <h2>⚠️ Faults <span id="fault-source">(simulator truth)</span></h2>
       <div class="fault-indicator">
         <div class="fault-dot" id="fault-seu"></div>
         <span>SEU (Single Event Upset)</span>
@@ -653,40 +650,45 @@
       </div>
     </div>
 
-    <!-- Fault Injection Panel (Manual mode only — hidden in Auto) -->
+    <!-- Fault injection: sandbox only -->
     <div id="inject-panel">
-      <h2>⚡ Inject Fault (manual)</h2>
+      <h2>⚡ Inject Fault</h2>
       <button
         class="inject-btn seu"
-        id="btn-inject-seu"
+        data-fault="SEU"
+        data-sandbox
         title="Single Event Upset"
       >
         SEU
       </button>
       <button
         class="inject-btn latchup"
-        id="btn-inject-latchup"
+        data-fault="LATCH_UP"
+        data-sandbox
         title="Latch-up"
       >
         LATCH
       </button>
       <button
         class="inject-btn thermal"
-        id="btn-inject-thermal"
+        data-fault="THERMAL_RUNAWAY"
+        data-sandbox
         title="Thermal Runaway"
       >
         THERM
       </button>
       <button
         class="inject-btn memory"
-        id="btn-inject-memory"
+        data-fault="MEMORY_CORRUPTION"
+        data-sandbox
         title="Memory Fault"
       >
         MEM
       </button>
       <button
         class="inject-btn power"
-        id="btn-inject-power"
+        data-fault="POWER_FAULT"
+        data-sandbox
         title="Power Fault"
       >
         PWR
@@ -695,7 +697,7 @@
 
     <!-- Action Log -->
     <div id="action-panel">
-      <h2>🤖 Causal RL Agent</h2>
+      <h2>🤖 Controller</h2>
       <div id="action-log"></div>
     </div>
 
@@ -715,25 +717,25 @@
         <span class="stat-value" id="stat-reward">0.00</span>
       </div>
       <div class="stat-row">
-        <span>Faults Recovered</span>
+        <span>Verified Recoveries</span>
         <span class="stat-value" id="stat-recovered">0</span>
       </div>
     </div>
 
-    <!-- Causal RL Chart Panel -->
+    <!-- Fault timeline -->
     <div id="chart-panel">
-      <h2>📈 Causal RL Fault Recovery</h2>
+      <h2>📈 Faults and Actions</h2>
       <div id="fault-chart">
         <canvas id="chart-canvas"></canvas>
       </div>
       <div class="chart-legend">
         <div class="legend-item">
           <div class="legend-dot fault"></div>
-          <span>Fault Injected</span>
+          <span>New Fault</span>
         </div>
         <div class="legend-item">
           <div class="legend-dot recovery"></div>
-          <span>Recovery Action</span>
+          <span>Action (green band: verified recovery)</span>
         </div>
         <div class="legend-item">
           <div class="legend-dot reward"></div>

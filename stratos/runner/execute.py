@@ -16,10 +16,11 @@ import shutil
 import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ContextManager, Dict, List, Optional, Tuple
 
 import pandas as pd
 import pyarrow as pa
@@ -173,12 +174,18 @@ def _worker_init() -> None:
         pass
 
 
+def worker_pool(workers: int) -> "ContextManager[Optional[ProcessPoolExecutor]]":
+    """Processes for run(). Share one between runs: starting it takes seconds."""
+    return ProcessPoolExecutor(workers, initializer=_worker_init) if workers > 1 else nullcontext()
+
+
 def _run_part(manifest_json: str, index: int, seed: int, directory: str, run_id: str) -> Dict[str, Any]:
     """Run one episode and write its part files. The .json is last and marks it complete."""
     manifest = Manifest.model_validate_json(manifest_json)
     spec, folder = manifest.controllers[index], Path(directory)
     cache_key = f"{run_id}/{spec.id}"
     if cache_key not in _cache:
+        _cache.clear()    # a worker keeps one model in memory
         _cache[cache_key] = make_controller(spec.spec, **spec.params)
     summary, frames = run_episode(manifest, spec, _cache[cache_key], seed, run_id,
                                   cancelled=(folder / _CANCEL).exists)
@@ -232,12 +239,14 @@ def new_run_id(manifest: Manifest) -> str:
 
 
 def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path | None" = None,
-        progress: Optional[Progress] = None, run_id: Optional[str] = None) -> Run:
+        progress: Optional[Progress] = None, run_id: Optional[str] = None,
+        pool: Optional[ProcessPoolExecutor] = None) -> Run:
     """
     Execute every controller on every seed and return the stored run.
 
     resume names an existing run directory with the same settings; its finished
-    episodes are kept and the rest are run.
+    episodes are kept and the rest are run. pool, from worker_pool(), lets
+    several runs share their processes.
     """
     if resume is not None:
         directory = Path(resume)
@@ -289,17 +298,19 @@ def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path |
                     break
                 report(_run_part(text, i, seed, str(directory), run_id))
         elif todo:
-            with ProcessPoolExecutor(manifest.runtime.workers, initializer=_worker_init) as pool:
-                futures = [pool.submit(_run_part, text, i, s, str(directory), run_id) for i, s in todo]
+            with nullcontext(pool) if pool else worker_pool(manifest.runtime.workers) as active:
+                futures = [active.submit(_run_part, text, i, s, str(directory), run_id) for i, s in todo]
                 try:
                     for future in as_completed(futures):
-                        report(future.result())
+                        if not future.cancelled():
+                            report(future.result())
                         if (directory / _CANCEL).exists():
-                            pool.shutdown(wait=False, cancel_futures=True)
-                            break
+                            for waiting in futures:
+                                waiting.cancel()
                 except BaseException:
                     cancel(directory)
-                    pool.shutdown(wait=False, cancel_futures=True)
+                    for waiting in futures:
+                        waiting.cancel()
                     raise
     except KeyboardInterrupt:
         cancel(directory)

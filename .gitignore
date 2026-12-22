@@ -66,3 +66,4 @@ grpo_qwen3_final/
 # Secrets
 .env
 local.env
+/stratos/server/static/
