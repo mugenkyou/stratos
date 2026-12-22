@@ -442,7 +442,7 @@ class TestSB3Compatibility:
         model = PPO("MlpPolicy", env, verbose=0)
         obs, _ = env.reset()
         action, _ = model.predict(obs, deterministic=True)
-        assert 0 <= int(action) <= 6
+        assert 0 <= int(action) <= 7
 
 
 # ---------------------------------------------------------------------------

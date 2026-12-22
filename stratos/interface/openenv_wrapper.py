@@ -55,12 +55,8 @@ class StratosOpenEnv(Environment):
         return self._message(
             obs, reward=reward, terminated=terminated, truncated=truncated,
             done=self._done, diagnosis=info["diagnosis"],
-            metadata={
-                "reward_version": info["reward_version"],
-                "reason": info["failure_reason"],
-                "reward_terms": {k: v for k, v in info.items()
-                                 if k.startswith("reward_") and k != "reward_version"},
-            },
+            # The reward terms stay out: reward_uptime alone tells whether a fault is active.
+            metadata={"reward_version": info["reward_version"], "reason": info["failure_reason"]},
         )
 
     @property
