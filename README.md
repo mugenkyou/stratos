@@ -1,334 +1,301 @@
-# STRATOS — Satellite Fault Recovery Simulator
+# STRATOS
 
-> **License: Proprietary — All Rights Reserved.**
-> This software may not be used, copied, modified, or distributed without explicit written permission from the author. See [LICENSE](./LICENSE) for full terms.
+A satellite simulator for studying fault detection, isolation and recovery (FDIR). Radiation
+causes faults, a controller sees noisy telemetry and picks one of eight actions, and STRATOS
+measures whether the spacecraft really recovered.
 
-A structured simulation framework for studying radiation-induced fault recovery in satellite subsystems. STRATOS provides a complete pipeline from physics simulation through reinforcement learning training, policy benchmarking, and reproducible experiment management.
+It includes a seeded simulator, Gymnasium and OpenEnv interfaces, rule-based, PPO, causal and
+language-model controllers, a benchmark with paired statistics, and a dashboard with a 3D view.
 
-> **Current status: Phase 6 — Complete**
-> Environment + 5 fault types + 7 actions + 13D obs + reward_v2 + PPO training + experiment pipeline + developer dashboard.
+> **Licence:** proprietary, all rights reserved. See [LICENSE](LICENSE). You need written
+> permission to use, copy or change this software.
 
----
+STRATOS combines two earlier projects: the original STRATOS (causal control and PPO research)
+and TITAN (diagnosis, language-model agents, missions and the 3D dashboard). This repository is
+the only one you need. Documents from before the merge are in [docs/history](docs/history/README.md).
 
-## System Architecture
+## Install
 
-```
-Physics Simulation          stratos/environment/state_model.py
-        |
-Radiation Fault Model       stratos/environment/fault_injection.py
-        |
-Recovery Action Layer       stratos/environment/actions.py
-        |
-Gym RL Interface            stratos/environment/gym_env.py
-        |
-Reward Modules              stratos/rewards/reward_v1.py  |  reward_v2.py
-        |
-Dataset Generator           stratos/research/dataset/trajectory_logger.py
-        |
-Experiment Runner           stratos/research/experiments/experiment_runner.py
-        |
-Baseline Policies           stratos/research/policies/baselines.py
-        |
-RL Training                 training/train_ppo.py
-        |
-RL Evaluation               training/evaluate_rl_policy.py
-        |
-Developer Dashboard         stratos/ui/control_panel.py
-```
-
----
-
-## Project Structure
-
-```
-stratos-environment/
-|
-+-- stratos/
-|   +-- environment/            Physics + RL interface
-|   |   +-- state_model.py      Subsystem state + causal transitions
-|   |   +-- fault_injection.py  5 fault types, state-dependent probabilities
-|   |   +-- actions.py          7 discrete recovery actions + ACTION_COSTS
-|   |   +-- stratos_env.py      Core simulation loop
-|   |   +-- gym_env.py          Gymnasium-compatible wrapper (reward_version)
-|   |
-|   +-- rewards/                Pluggable reward modules
-|   |   +-- reward_v1.py        Baseline survival reward
-|   |   +-- reward_v2.py        Multi-objective research reward
-|   |
-|   +-- research/               Research tools and baseline policies
-|   |   +-- dataset/            Trajectory logging + export
-|   |   |   +-- trajectory_logger.py   TrajectoryLogger + DatasetBuilder
-|   |   |   +-- experiment_metadata.py Experiment config capture -> JSON
-|   |   |
-|   |   +-- experiments/        Structured experiment execution
-|   |   |   +-- experiment_runner.py   ExperimentRunner + EvaluationSummary
-|   |   |
-|   |   +-- policies/           Baseline reference policies
-|   |       +-- baselines.py        no_action, random, heuristic
-|   |
-|   +-- ui/                     Research dashboard
-|       +-- control_panel.py    6-page Streamlit dashboard (sidebar nav)
-|
-+-- training/                   RL training + evaluation scripts
-|   +-- train_ppo.py            PPO training (CLI + YAML, --reward-version, --profile storm)
-|   +-- evaluate_model.py       Single-model evaluation
-|   +-- evaluate_rl_policy.py   PPO vs 4 baselines benchmark
-|   +-- configs/
-|       +-- ppo_low.yaml
-|       +-- ppo_medium.yaml
-|       +-- ppo_high.yaml
-|
-+-- tests/                      394 tests across all phases (gitignored)
-+-- runs/                       Experiment outputs (gitignored)
-+-- models/                     Completed model weights (tracked in Git)
-+-- .streamlit/config.toml      Dark theme configuration
-+-- README.md
-+-- ARCHITECTURE.md
-+-- system-arch.md
-+-- context.md
-+-- .gitignore
-```
-
----
-
-## Installation
+Python 3.10 or later.
 
 ```bash
-git clone https://github.com/mugenkyou/stratos-environment
-cd stratos-environment
-pip install numpy pandas gymnasium stable-baselines3 streamlit pyyaml pyarrow pytest
+git clone https://github.com/mugenkyou/stratos
+cd stratos
+pip install -e ".[all]"
 ```
 
----
-
-## MDP Definition
-
-| Property | Value |
+| Extra | Adds |
 |---|---|
-| State space | R^13 (Box, float32, normalised [0,1]) |
-| Action space | Discrete(7) |
-| Reward | reward_v2 multi-objective (default) or reward_v1 baseline |
-| Gamma | 0.99 |
+| (none) | simulator, Gymnasium interface, baselines, runner, benchmark, `stratos` command |
+| `rl` | PPO training and checkpoints (Stable-Baselines3, PyTorch) |
+| `causal` | causal graph discovery (causal-learn) |
+| `llm` / `llm-local` | OpenAI-compatible endpoints / local Transformers models |
+| `openenv` | OpenEnv server and client |
+| `lab` | dashboard server |
+| `panel` | the older Streamlit training panel |
+| `all` | rl, causal, llm, openenv and lab |
+| `dev` | everything in `all`, plus the test tools |
 
----
-
-## Observation Space (13D)
-
-| Index | Variable | Description |
-|---|---|---|
-| 0 | `battery_soc` | Battery state of charge |
-| 1 | `cpu_temperature` | CPU thermal state |
-| 2 | `power_temperature` | Power unit thermal state |
-| 3 | `cpu_load` | Processing load |
-| 4 | `current_draw` | Power consumption |
-| 5 | `memory_integrity` | Memory health |
-| 6 | `signal_stability` | Comms link quality |
-| 7 | `seu_flag` | SEU fault active (0/1) |
-| 8 | `latchup_flag` | Latch-up fault active (0/1) |
-| 9 | `thermal_fault_flag` | Thermal runaway active (0/1) |
-| 10 | `memory_fault_flag` | Memory fault active (0/1) |
-| 11 | `power_fault_flag` | Power distribution fault active (0/1) |
-| 12 | `radiation_intensity` | Radiation profile intensity |
-
----
-
-## Recovery Actions (7)
-
-| ID | Action | Cost | Use when |
-|---|---|---|---|
-| 0 | `NO_ACTION` | 0.0 | Nominal |
-| 1 | `SUBSYSTEM_RESET` | 0.5 | Fault active |
-| 2 | `MEMORY_SCRUB` | 0.4 | SEU / memory fault |
-| 3 | `LOAD_SHEDDING` | 0.3 | High load / current |
-| 4 | `POWER_CYCLE` | 0.8 | Latch-up / power fault |
-| 5 | `THERMAL_THROTTLING` | 0.2 | High temperature |
-| 6 | `ISOLATE_SUBSYSTEM` | 1.0 | Cascading failure |
-
----
-
-## Radiation Profiles
-
-| Profile | SEU prob | Latch-up prob | Typical survival |
-|---|---|---|---|
-| `low` | 0.02 | 0.01 | ~200 steps |
-| `medium` | 0.06 | 0.03 | ~120 steps |
-| `high` | 0.12 | 0.06 | ~51 steps |
-| `storm` | 0.30+ | 0.15+ | ~20 steps |
-
----
-
-## Reward Functions
-
-### reward_v1 (baseline)
-```
-R = +1.0 (survival) - action_cost - 50.0 (on failure)
-```
-
-### reward_v2 (default, research-grade)
-```
-R = 1.0·uptime - 2.0·fault_severity - 0.3·energy_usage
-      - 1.5·recovery_latency - 0.1·action_cost  [- 50 on failure]
-```
-All components normalised to [0, 1]. Non-terminal range: [-3.5, +1].
-
----
-
-## Quick Start
-
-### 1. Run the simulation
-
-```python
-from stratos.environment import StratosEnv, FaultInjector, INTENSITY_PROFILES
-
-env = StratosEnv(fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]))
-history = env.run(max_steps=1000)
-print(f"Survived: {env.step_count} steps")
-```
-
-### 2. Gymnasium interface
-
-```python
-from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
-
-env = StratosGymEnv(
-    fault_injector=FaultInjector(INTENSITY_PROFILES["medium"]),
-    reward_version="v2",   # or "v1"
-)
-obs, info = env.reset()
-obs, reward, terminated, truncated, info = env.step(0)
-```
-
-### 3. Train a PPO agent
+For a CUDA build of PyTorch, install it first from <https://pytorch.org>. The dashboard pages
+need Node.js 20 or later to build:
 
 ```bash
-# Via YAML config (recommended — fully reproducible)
+cd visualization/frontend && npm ci && npm run build
+```
+
+## Quick start
+
+Compare controllers on the same faults:
+
+```bash
+stratos compare heuristic rule_privileged --radiation storm --episodes 10 --workers 4
+```
+
+Use the environment directly:
+
+```python
+from stratos.environment import FaultInjector, StratosGymEnv
+from stratos.environment.fault_injection import get_profile
+
+env = StratosGymEnv(fault_injector=FaultInjector(get_profile("medium")))
+obs, info = env.reset(seed=0)
+obs, reward, terminated, truncated, info = env.step(7)    # diagnose
+print(info["diagnosis"])
+```
+
+Describe an experiment in a file and run it with `stratos run experiment.yaml`:
+
+```yaml
+name: one-latchup
+engine: {preset: default_v1, max_steps: 300}
+scenario:
+  radiation: none
+  injections: [{step: 50, fault: LATCH_UP, severity: 3}]
+seeds: {start: 0, count: 5}
+controllers: [no_action, heuristic]
+reference: no_action
+```
+
+## Architecture
+
+```
+ dashboard (server/dashboard.py)      command line (cli.py)      benchmark (bench.py)
+                    \                         |                        /
+                     runner/  manifest -> scenario -> execute -> store.py -> metrics.py
+                                              |
+      controllers/  baselines, ppo, causal, llm        interface/  OpenEnv, text prompts
+                                              |
+      environment/  gym_env -> stratos_env -> faults, actions, physics, diagnosis, telemetry
+                                              |
+                              contracts.py   rewards/   tasks/   graders/
+```
+
+| Path | Content |
+|---|---|
+| `stratos/contracts.py` | observation and action contracts, checkpoint checks |
+| `stratos/environment/` | the simulator and the Gymnasium environment |
+| `stratos/runner/`, `store.py`, `metrics.py`, `bench.py` | experiments, logs, statistics, suites |
+| `stratos/controllers/` | every controller behind one interface |
+| `stratos/causal/`, `stratos/agents/` | causal discovery and equations; language-model agents |
+| `stratos/tasks/`, `stratos/graders/` | the three missions and their historical scores |
+| `stratos/interface/`, `stratos/server/` | OpenEnv adapter and server, dashboard server |
+| `stratos/research/`, `stratos/ui/` | datasets, the original experiment runner, Streamlit panel |
+| `training/`, `configs/` | PPO and causal training |
+| `visualization/frontend/` | dashboard pages |
+
+## Simulator
+
+Each step: scheduled or random faults hit the true state, the action is applied, the physics
+advance, flags and failure limits are checked, and telemetry is produced.
+
+**Actions (`action_v1`).** An invalid action raises an error and leaves the episode unchanged.
+
+| ID | Command | Effect |
+|---|---|---|
+| 0 | `no_action` | nothing |
+| 1 | `reset` | restores computer health; costs link quality |
+| 2 | `memory_scrub` | repairs memory |
+| 3 | `load_shedding` | lowers load, current and heat |
+| 4 | `power_cycle` | restores bus voltage; costs charge, raises current |
+| 5 | `thermal_throttle` | cools the computer |
+| 6 | `isolate` | contains a severe fault; costs link quality |
+| 7 | `diagnose` | returns a noisy report about the most severe active fault |
+
+**Faults.** Single-event upset, latch-up, thermal runaway, memory corruption and power fault,
+each with severity 1 to 3. Radiation profiles: `low`, `medium`, `high`, `storm`.
+
+**Physics presets.** The two projects used different memory coefficients. The preset is always
+named and recorded, so the difficulty never changes silently.
+
+| Preset | Upset damage | Scrub repair | Origin |
+|---|---|---|---|
+| `classic_v1` | 0.08 | 0.20 | STRATOS |
+| `default_v1` (default) | 0.01 | 0.50 | TITAN |
+
+**Limits of the model.** Values are normalised to 0..1 and were tuned by hand; they are not
+calibrated against flight data. The code keeps two batteries and two computer temperatures from
+different project phases. The ones that end a mission (`battery_level`, `temperature`) and
+`cpu_health` have no sensor, so telemetry controllers cannot see an upset or the exact failure
+margin. `battery_level` never recharges. `power_temperature` saturates in long episodes.
+
+### Observations
+
+| Contract | Track | Fields |
+|---|---|---|
+| `obs_v1` (11) | telemetry | seven noisy sensors, battery change, thermal gradient, memory drift, episode progress |
+| `privileged_v1` (13) | privileged | the seven true values, five true fault flags, recent fault count |
+
+Controllers on the telemetry track see what a spacecraft could measure. The privileged track is
+for reference policies only, and its results are always reported in a separate table.
+
+### Rewards
+
+`v1`, `v2` (default) and `v3` live in `stratos/rewards/`. Gymnasium and OpenEnv call the same
+function, and every log records the version. The reward is computed from the true state, so the
+runner never shows it to a controller. No recovery metric depends on it.
+
+## Gymnasium and OpenEnv
+
+`StratosGymEnv` is a standard Gymnasium environment. The same seed gives the same episode.
+
+```bash
+stratos-openenv                                        # port 7860
+docker build -t stratos . && docker run -p 7860:7860 stratos
+```
+
+```python
+from stratos.interface.client import StratosEnvClient
+from stratos.interface.models import StratosAction
+
+with StratosEnvClient(base_url="http://localhost:7860").sync() as client:
+    client.reset(seed=0)
+    result = client.step(StratosAction(command="diagnose"))
+```
+
+Settings: `STRATOS_RADIATION`, `STRATOS_PRESET`, `STRATOS_REWARD`, `STRATOS_MAX_STEPS`,
+`STRATOS_MAX_SESSIONS`, `STRATOS_HOST`, `PORT`.
+
+## Controllers
+
+| Name | Track | Notes |
+|---|---|---|
+| `no_action`, `random` | telemetry | baselines |
+| `heuristic` | telemetry | acts on out-of-range sensors |
+| `heuristic_v1` | telemetry | the original thresholds; resets a healthy computer when its load is low |
+| `ppo:PATH` | from the checkpoint | needs the `.contract.json` file saved by training |
+| `causal_sensor:PATH` | telemetry | causal policy with fault flags estimated from sensors |
+| `llm`, `llm_agents` | telemetry | one prompt, or diagnosis then recovery with memory |
+| `rule_privileged` | privileged | rules on the true fault flags |
+| `causal:PATH` | privileged | the original causal policy, reads true flags and state |
+| `ppo_legacy:PATH` | privileged | original 13-field, 7-action checkpoints |
+
+To add your own, subclass `stratos.controllers.Controller`, implement `act(obs, info)` and
+register it with `@register_controller("name")`.
+
+### PPO
+
+```bash
 python training/train_ppo.py configs/ppo_medium.yaml
-
-# Via CLI
-python training/train_ppo.py --profile medium --reward-version v2 --timesteps 200000 --seed 42
-# Saves to: runs/models/ppo_medium_v2_seed42.zip
+python training/train_ppo.py --profile high --timesteps 500000 --seed 11 --save-path runs/models/mine
+stratos compare ppo:runs/models/mine
 ```
 
-### 4. Evaluate and benchmark
+### Causal control
 
 ```bash
-python training/evaluate_rl_policy.py \
-    --model-path runs/models/ppo_medium_v2_seed42 \
-    --radiation-profile high \
-    --reward-version v2 \
-    --episodes 50 \
-    --experiment-name rl_vs_baselines
+python training/train_pure_causal.py configs/causal_curriculum.yaml --track telemetry
 ```
 
-Output table shows: Mean Survival, Failure Rate, Avg Reward, Fault Recovery Rate, Energy Usage.
+The curriculum collects telemetry, learns a graph with the PC algorithm, fits linear equations
+and ranks actions by predicted effect. The policy file records whether its graph was learned or
+is the hand-written fallback. Known limit: newly learned graphs give the fault flags no parents,
+so the ranking depends mostly on the hand-written table of action effects.
 
-### 5. Run baseline comparison
-
-```python
-from stratos.research.experiments import ExperimentRunner
-from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
-
-runner = ExperimentRunner(env, base_dir="runs", fmt="csv")
-results = runner.run_comparison(
-    experiment_name="baseline_comparison",
-    policies={
-        "no_action":  no_action_policy,
-        "random":     make_random_policy(seed=42),
-        "heuristic":  heuristic_policy,
-    },
-    n_episodes=50, seed=42,
-)
-for name, s in results.items():
-    print(f"{name}: mean_survival={s.mean_survival:.1f}  fault_recovery={s.fault_recovery_rate:.1%}")
-```
-
-### 6. Developer control panel
+### Language models
 
 ```bash
-streamlit run stratos/ui/control_panel.py
-# Opens at http://localhost:8501
+OPENAI_API_KEY=... python inference.py --model openai --model-name MODEL
+python inference.py --model transformers --model-name Qwen/Qwen3-1.7B --adapter PATH
 ```
 
-Six pages: Experiment Launcher, Policy Comparison, Training Visualization, Action Distribution, Experiment History, Dataset Viewer.
+Prompts contain telemetry only. A failed or unreadable reply becomes `no_action` and is counted.
+The model name is recorded with every run. The Qwen3 adapter trained for TITAN is private and is
+not part of this repository; the training notebook is in `notebooks/`.
 
----
+## Experiments and data
 
-## Experiment Output Structure
+`stratos run`, `compare` and `bench` write one directory per run:
 
-```
-runs/
-+-- models/
-|   +-- ppo_medium_v2_seed42.zip
-+-- <experiment_name>/
-    +-- <timestamp>/
-        +-- no_action/   dataset.csv  metadata.json  summary.json
-        +-- random/      dataset.csv  metadata.json  summary.json
-        +-- heuristic/   dataset.csv  metadata.json  summary.json
-        +-- ppo_agent/   dataset.csv  metadata.json  summary.json
-    +-- comparison.json  (for vs baseline runs)
-```
-
-> **Testing your own algorithms?**
-> See the [Custom Agent Integration Guide](./CUSTOM_AGENTS.md) to learn how to hook your own RL models into the STRATOS `ExperimentRunner` and visualize them on the dashboard!
-
----
-
-## Evaluation Metrics
-
-| Metric | Description |
+| File | Content |
 |---|---|
-| `mean_survival` | Average steps per episode |
-| `median_survival` | Median steps |
-| `failure_rate` | Fraction of episodes ending in failure |
-| `avg_total_reward` | Mean total reward per episode |
-| `avg_step_reward` | Mean per-step reward |
-| `fault_recovery_rate` | Fraction of fault steps followed by a clean step |
-| `energy_usage` | Mean `obs_current_draw` across all steps |
-| `action_distribution` | Fraction of steps per action |
+| `run.json` | the resolved manifest, versions, commit, hardware, checksums |
+| `steps.parquet` | public log: telemetry, actions, diagnosis replies, rewards, decision time |
+| `audit.parquet` | hidden truth: simulator state and flags |
+| `faults.parquet` | hidden truth: each fault, its severity and its outcome |
+| `results.json` | metrics, recomputable with `stratos verify RUN` |
 
----
+A stopped run keeps its finished episodes; continue it with `stratos run FILE --resume RUN`.
+`stratos export RUN DIR` writes CSV, without the hidden truth unless you add `--audit`.
 
-## PPO Hyperparameters
+Training datasets come from `stratos.research.dataset` (CSV and Parquet, schema version 2).
+`telemetry_causal_rl.csv` and `.pkl` are historical, and were recorded with the state reset bug
+described in [docs/history](docs/history/README.md). Pickle files and PPO checkpoints can run
+code when loaded: only open files you trust.
 
-| Parameter | Default |
-|---|---|
-| Policy | MlpPolicy |
-| Learning rate | 3e-4 |
-| Gamma | 0.99 |
-| n_steps | 2048 |
-| Batch size | 64 |
-| n_epochs | 10 |
-| GAE lambda | 0.95 |
-| Clip range | 0.2 |
-| Entropy coef | 0.01 |
-
----
-
-## Running Tests
+## Benchmark
 
 ```bash
-python -m pytest tests/
-# 397 passed in ~10s
+stratos bench heuristic ppo:PATH causal_sensor:PATH --workers 6 --out runs/bench
 ```
 
-Tests cover: physics correctness, fault injection, action mechanics, gym API compliance, SB3 compatibility, dataset export, experiment runner, reward_v1/v2 components, all 5 fault types, v1/v2 switching.
+The `radiation-grid-v1` suite has 4 radiation profiles x 2 physics presets x 30 held-out seeds
+(1000 to 1029) = 240 episodes per controller, with at most 1,000 steps each.
 
----
+- **Same faults for everyone.** Faults are drawn from the seed before the episode, so a
+  controller cannot change which faults it meets.
+- **Recovery is verified.** A fault counts as recovered when every variable it damaged is back
+  to its earlier value or its normal limit, and stays there for 5 steps. Taking an action
+  earns nothing. Faults that did no damage are left out. Faults that stay unresolved count
+  against the controller, and so do faults scheduled after it lost the spacecraft.
+- **Compare with `no_action`.** Some faults fade without help.
+- **Uncertainty.** 95% bootstrap intervals over seeds; differences are paired by seed.
+- **Failures count.** An episode that ends in an error counts as lost and is reported.
 
-## Roadmap
+### Results
 
-| Phase | Description | Status |
-|---|---|---|
-| 1 | Core State Engine | Done |
-| 2 | Radiation Fault Injection (SEU, latch-up, telemetry) | Done |
-| 2.5 | Extended Physics (13D obs, battery correction) | Done |
-| 3 | 7-Action Control System | Done |
-| 4 | RL Interface + Dataset Generation | Done |
-| 4.3 | Robust 41D Dataset + Incremental Saving | Done |
-| 5 | Multi-Objective Reward v2 | Done |
-| 5.x | PPO Training + Benchmarking + YAML Configs | Done |
-| 6 | RL Experiment Pipeline + Developer Dashboard | Done |
-| 7 | Causal-Constrained RL | Next |
+<!-- results -->
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete technical reference.
-# STRATOS--final
+## Dashboard
+
+```bash
+stratos serve                                   # http://localhost:8000
+stratos serve --controller heuristic --controller ppo:runs/models/mine
+```
+
+![Dashboard](docs/images/dashboard.png)
+
+The **sandbox** runs one live episode. You can inject faults, change the radiation and pick a
+controller. Injected faults go through the simulator like any other fault, and "verified
+recoveries" uses the benchmark's rule.
+
+A **stored run** opens read-only: `http://localhost:8000/?run=RUN&controller=NAME&seed=N`. Add
+`&audit=1` to show the true fault flags. `stratos serve --read-only` turns the sandbox off.
+
+The server listens on this computer only and has no login. Use `--host` only on a network you
+trust. For page development, run `npm run dev` in `visualization/frontend` next to the server.
+
+## Checkpoint compatibility
+
+| File | Loads as |
+|---|---|
+| PPO from this version | `ppo:PATH`; its contract is checked against the network's real shape |
+| `models/fdir_standard_seed42.zip` | `ppo_legacy:PATH`, privileged track |
+| `models/causal/causal_policy_*.pkl` | `causal:PATH`, privileged track |
+| any other combination | refused with an explanation; inputs are never padded or reordered |
+
+## Tests
+
+```bash
+pip install -e ".[dev]" && pytest
+```
+
