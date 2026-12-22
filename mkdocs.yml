@@ -14,6 +14,8 @@ theme:
   features: [content.code.copy, navigation.sections, navigation.top]
 extra_css: [extra.css]
 strict: true
+validation:
+  links: {anchors: warn}
 hooks: [docs/hooks.py]
 plugins:
   - search
@@ -31,37 +33,11 @@ markdown_extensions:
   - pymdownx.highlight
   - pymdownx.superfences
 nav:
-  - Getting started: index.md
-  - Installation: installation.md
-  - Tutorials: tutorials.md
-  - Simulator:
-      - Architecture: architecture.md
-      - Simulation dynamics: simulation.md
-      - Fault models: faults.md
-      - Observations and actions: contracts.md
-      - Diagnosis: diagnosis.md
-      - Reward functions: rewards.md
-      - Gymnasium and OpenEnv: environments.md
-  - Controllers:
-      - Overview: controllers.md
-      - PPO: ppo.md
-      - Causal modelling: causal.md
-      - Language models: llm.md
-  - Experiments:
-      - Experiment runner: runner.md
-      - Manifest reference: manifest.md
-      - Data schema: data.md
-      - Metrics: metrics.md
-      - STRATOS-Bench: benchmark.md
-      - Results: results.md
-      - STRATOS Lab: lab.md
-  - Extending:
-      - Plugins: plugins.md
-      - Command line: cli.md
-      - Python API: api.md
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guide: guide.md
+  - Research: research.md
+  - Results: results.md
+  - Reference: reference.md
+  - Development: development.md
   - Limitations: limitations.md
-  - Project:
-      - Security: security.md
-      - Decisions: project/decisions.md
-      - Requirements: project/requirements.md
-      - Engineering report: project/report.md

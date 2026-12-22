@@ -1,6 +1,9 @@
 # Engineering report
 
-What was found, done and checked at each milestone. Add to it; do not rewrite old entries.
+> **Kept as a record** of the work up to version 0.5.0, 22 December 2026. The licence has since changed to MIT, and
+> documentation paths in this file may be old. Open work is listed in [Development](../development.md#open-work).
+
+What was found, done and checked at each milestone.
 
 ## 0. One repository
 
@@ -23,7 +26,7 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 
 - **Done:** eleven frozen cells with a fingerprint, entries as YAML, checks that recompute and re-simulate.
 - **Found:** a complete first run showed that diagnosis got *better* with noise and that a mission grade rewarded lost
-  spacecraft. Both were fixed and the run was discarded. See [Decisions](decisions.md).
+  spacecraft. Both were fixed and the run was discarded. See [Decisions](../development.md#engineering-decisions).
 - **Checked:** 10,300 episodes from a clean checkout of `3a94797`, no failures. All result files were recomputed from the logs.
   Five episodes per controller and track (550 in total) were simulated again and matched.
 

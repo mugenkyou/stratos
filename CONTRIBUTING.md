@@ -1,7 +1,9 @@
 # Contributing
 
-> **Before you start:** the licence is all rights reserved, and there is no contribution agreement yet.
-> Ask in an issue first, so that the terms for your work are clear before you write it.
+STRATOS uses the [MIT License](LICENSE), and contributions are accepted under the same licence. Name the source and
+licence of anything you did not make yourself in [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+[Development](docs/development.md) explains the repository structure, the tests and the release process.
 
 ## Set up
 
@@ -30,4 +32,4 @@ mkdocs build    # needs the docs extra
 
 ## Leaderboard entries
 
-See [the benchmark page](docs/benchmark.md). A maintainer runs the check again before an entry becomes `verified`.
+See [Submit a result](docs/research.md#submit-a-result). A maintainer runs the check again before an entry becomes `verified`.

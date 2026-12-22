@@ -1,39 +1,20 @@
 # STRATOS browser pages
 
-3D visualization of satellite orbiting Earth with real-time Causal RL fault recovery.
+TypeScript and three.js source of the pages that `stratos serve` shows.
 
-## Setup
+| Page | Source | Shows |
+|---|---|---|
+| `index.html` | `src/main.ts`, `src/earth/`, `src/satellite/`, `src/ui/` | the live 3D simulator |
+| `analysis.html` | `src/analysis.ts` | the live analysis console |
+| `decision.html` | `src/decision.ts` | the decisions of the controller |
+| `lab.html` | `src/lab/` | STRATOS Lab |
+
+`src/connection/` receives the live data.
 
 ```bash
-npm install
-npm run dev
+npm ci
+npm run build    # writes to stratos/server/static
+npm run dev      # development server on port 5173; needs `stratos serve` on port 8000
 ```
 
-## Textures
-
-For best visuals, download Earth textures from NASA Visible Earth:
-- https://visibleearth.nasa.gov/collection/1484/blue-marble
-
-Place in `public/textures/`:
-- `earth_day.jpg` - Daytime Earth texture
-- `earth_night.jpg` - City lights at night  
-- `earth_clouds.jpg` - Cloud layer
-- `earth_bump.jpg` - Surface bump map
-- `earth_specular.jpg` - Ocean specular map
-
-The app will work without these (using procedural textures).
-
-## Architecture
-
-```
-src/
-├── main.ts              # Entry point, scene setup
-├── earth/
-│   └── Earth.ts         # Earth with atmosphere, clouds
-├── satellite/
-│   └── Satellite.ts     # Satellite model and fault effects
-├── ui/
-│   └── TelemetryPanel.ts # HUD updates
-└── connection/
-    └── WebSocketClient.ts # Backend communication
-```
+Images and sound in `public/` have their own terms; see [Third-party notices](../../THIRD_PARTY_NOTICES.md).

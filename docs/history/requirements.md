@@ -1,9 +1,10 @@
 # Requirements
 
-A living tracker for the master plan. **Verified** means a test or a recorded run shows that it works. **Implemented**
-means it exists but was not checked in the way the plan asks. **Partial**, **Missing** and **Blocked** mean what they say.
+> **Kept as a record** of the work up to version 0.5.0, 22 December 2026. The licence has since changed to MIT, and
+> documentation paths in this file may be old. Open work is listed in [Development](../development.md#open-work).
 
-Update a row when its state changes. Do not mark a row verified without the check in the last column.
+The tracker for the master plan. **Verified** means a test or a recorded run shows that it works. **Implemented**
+means it exists but was not checked in the way the plan asks. **Partial**, **Missing** and **Blocked** mean what they say.
 
 ## Core
 
@@ -64,7 +65,7 @@ Update a row when its state changes. Do not mark a row verified without the chec
 | Wheel and sdist, clean install | Verified | `pyproject.toml`, `MANIFEST.in` | | | installed and used outside the repository, core only |
 | Published on PyPI | Blocked | | licence, the owner's account | reserve `stratos-fdir` | `pip install stratos-fdir` works |
 | Release automation | Missing | | PyPI, docs hosting | add once the accounts exist | a tag publishes a release |
-| Security review | Partial | `docs/security.md` | | no independent audit; Pillow has an advisory without a fix (CVE-2026-137940, indirect dependency) | the table in [Security](../security.md) has tests |
+| Security review | Partial | `docs/security.md` | | no independent audit; Pillow has an advisory without a fix (CVE-2026-137940, indirect dependency) | the table in [Security](../../SECURITY.md) has tests |
 | Governance files | Implemented | root, `.github/` | | branch protection is a repository setting, not changed here | an outside contributor uses them |
 | Third-party notices | Partial | `THIRD_PARTY_NOTICES.md` | | music file and Earth texture have no recorded source | every shipped file has a source |
 | Apache-2.0 licence | Blocked | `LICENSE` | written agreement of all authors | owner collects it | agreement on file, `LICENSE` replaced |

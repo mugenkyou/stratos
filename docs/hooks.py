@@ -196,7 +196,7 @@ def commands():
     out = []
     for name, p in subs.choices.items():
         p.formatter_class = parser.formatter_class
-        out.append(f"## stratos {name}\n\n```text\n{p.format_help().strip()}\n```")
+        out.append(f"### stratos {name}\n\n```text\n{p.format_help().strip()}\n```")
     return "\n\n".join(out)
 
 

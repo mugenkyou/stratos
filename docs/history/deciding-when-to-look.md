@@ -134,7 +134,7 @@ The policy is **Qwen3-1.7B** fine-tuned with **GRPO** (via Unsloth + Hugging Fac
 
 | Reward (training) | Loss (training) |
 |-------------------|-----------------|
-| ![Reward curve](../images/reward_curve_grpo_qwen3.png) | ![Loss curve](../images/loss_curve_grpo_qwen3.png) |
+| ![Reward curve](images/reward_curve_grpo_qwen3.png) | ![Loss curve](images/loss_curve_grpo_qwen3.png) |
 
 The shape is unsurprising: reward rises and stabilizes once the policy stops paying for blind interventions, loss decays as the action distribution concentrates on the (few) actually-useful commands per regime.
 

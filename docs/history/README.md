@@ -9,13 +9,14 @@ These files are kept as a record. Do not use their numbers as current results.
 | RL_Training_and_Results.md, results/training_results.txt | the original causal curriculum |
 | Earth_Satellite_RL_Simulation_Idea.md | the idea for the 3D view |
 | deciding-when-to-look.md | how the diagnose action came about |
+| [requirements.md](requirements.md), [engineering-report.md](engineering-report.md) | the plan and the work up to version 0.5.0 |
 
 ## Why the old results cannot be compared with new ones
 
 - **State reset by two actions.** `load_shedding` and `thermal_throttle` built a new
   state from only four fields, which put memory, voltage and every other field back
   to nominal. Any policy that used them repaired unrelated faults for free. The
-  results in this folder, in `models/` and in `telemetry_causal_rl.*` were produced
+  results in this folder, in `models/` and in `data/telemetry_causal_rl.csv` were produced
   with that behaviour.
 - **Hidden inputs.** The original policies read the true fault flags. Their results
   belong to the privileged track.

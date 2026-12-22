@@ -1,5 +1,8 @@
 # Third-party notices
 
+The [MIT License](LICENSE) covers the work of the STRATOS authors. It does not cover the material on this page, which
+keeps its own terms.
+
 ## Included in the browser pages
 
 **three.js** is bundled into the built pages, under this licence:
@@ -28,12 +31,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## Files with an unknown origin
+## Media files
 
-| File | State |
+| File | Source and terms |
 |---|---|
-| `visualization/frontend/public/audio/space.bg.mp3` | No record of its source or licence. Not included in packages. Replace or remove it before the repository becomes public. |
-| `visualization/frontend/public/textures/earth_daymap.jpg` | A code comment calls it a NASA texture, but no source is recorded. Confirm it before a public release. |
+| `visualization/frontend/public/audio/space.bg.mp3` | **Not free to reuse.** Its tags name a recording of "Cornfield Chase" by Hans Zimmer, and no permission is recorded. It is left out of the Python packages and the Docker image. Do not redistribute it; remove or replace it before the repository becomes public. |
+| `visualization/frontend/public/textures/earth_daymap.jpg` | Its metadata carries the name `land_shallow_topo_2048`, an image of NASA's Blue Marble collection. Credit: NASA Goddard Space Flight Center, image by Reto Stöckli. NASA images are generally not protected by copyright. The download itself was not recorded. |
 
 ## Python packages
 
@@ -42,6 +45,9 @@ STRATOS does not include these. pip installs them under their own licences.
 | Package | Licence |
 |---|---|
 | gymnasium, pydantic, PyYAML, FastAPI, Stable-Baselines3, causal-learn, plotly | MIT |
-| numpy, pandas, networkx, PyTorch, uvicorn | BSD |
+| numpy, pandas, networkx, PyTorch, uvicorn, openenv-core | BSD |
 | pyarrow, openai, transformers, peft, accelerate, streamlit | Apache 2.0 |
-| openenv-core | not stated in its package metadata |
+
+## Language models
+
+The Qwen3 weights used in `notebooks/grpo_qwen3_training.ipynb` are not in this repository. They have their own licence.

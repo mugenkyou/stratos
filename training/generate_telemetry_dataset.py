@@ -1,4 +1,10 @@
-"""Record a telemetry dataset. telemetry_causal_rl.* in this folder is the historical one."""
+"""
+Record a telemetry dataset in the current folder:
+
+    python training/generate_telemetry_dataset.py
+
+The historical one is data/telemetry_causal_rl.csv.
+"""
 
 import pickle
 

@@ -132,7 +132,7 @@ Controllers that never diagnose have the same result at every noise level.
 - The authors ran it. Nobody outside the project has repeated it, so every entry is `reported`.
 - The logs (steps, hidden truth, faults) are not hosted yet. The entries contain their checksums.
 - The first complete run was discarded because of flaws in the benchmark; see
-  [Decisions](project/decisions.md).
+  [Decisions](development.md#engineering-decisions).
 - Decision times were measured with eight episodes in parallel.
 - Not run: the Qwen3 agent, whose weights are private, and any hosted language model.
 

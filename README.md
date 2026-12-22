@@ -6,7 +6,7 @@
 
 A simulator and benchmark for spacecraft fault detection, isolation and recovery.
 
-[Quick start](#quick-start) · [Tutorials](docs/tutorials.md) · [Benchmark](#benchmark) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Tutorials](docs/getting-started.md#tutorials) · [Benchmark](#benchmark) · [Documentation](#documentation)
 
 ![The live simulator: a satellite orbits Earth while a controller repairs injected faults](docs/images/simulator.png)
 
@@ -44,7 +44,7 @@ cd stratos
 pip install -e ".[lab]"
 ```
 
-[Installation](docs/installation.md) lists the extras (`rl`, `causal`, `llm`, `openenv`, `lab`, `all`),
+[Installation](docs/getting-started.md#installation) lists the extras (`rl`, `causal`, `llm`, `openenv`, `lab`, `all`),
 the build of the browser pages, and Docker.
 
 ## Quick start
@@ -96,7 +96,7 @@ class BatteryFirst(st.Controller):
 ```
 
 Faults, metrics, rewards, physics presets and missions are added the same way; see
-[Plugins](docs/plugins.md).
+[Plugins](docs/guide.md#plugins).
 
 ## Benchmark
 
@@ -121,18 +121,18 @@ Hard track, 100 episodes per controller, telemetry only:
 `diagnose_first` is a simple rule that was corrected after trial runs on these seeds, so read it as a reference.
 The PPO policies are weak: only one training seed of three beats doing nothing here, and none survives a long storm.
 
-[STRATOS-Bench](docs/benchmark.md) explains the tracks and how to submit a result.
+[STRATOS-Bench](docs/research.md#stratos-bench) explains the tracks and how to submit a result.
 [Results](docs/results.md) has every table.
 
 ## Documentation
 
 | Topic | Pages |
 |---|---|
-| Start | [Tutorials](docs/tutorials.md), [Installation](docs/installation.md), [Command line](docs/cli.md) |
-| Simulator | [Architecture](docs/architecture.md), [Dynamics](docs/simulation.md), [Faults](docs/faults.md), [Diagnosis](docs/diagnosis.md), [Rewards](docs/rewards.md) |
-| Interfaces | [Observations and actions](docs/contracts.md), [Gymnasium and OpenEnv](docs/environments.md), [Controllers](docs/controllers.md) |
-| Experiments | [Runner](docs/runner.md), [Manifest](docs/manifest.md), [Data](docs/data.md), [Metrics](docs/metrics.md), [STRATOS Lab](docs/lab.md) |
-| Project | [Requirements](docs/project/requirements.md), [Engineering report](docs/project/report.md), [Decisions](docs/project/decisions.md), [Security](docs/security.md), [Contributing](CONTRIBUTING.md) |
+| Start | [Tutorials](docs/getting-started.md#tutorials), [Installation](docs/getting-started.md#installation), [Command line](docs/reference.md#command-line) |
+| Simulator | [Architecture](docs/development.md#architecture), [Dynamics](docs/guide.md#simulation-dynamics), [Faults](docs/guide.md#fault-models), [Diagnosis](docs/guide.md#diagnosis), [Rewards](docs/guide.md#reward-functions) |
+| Interfaces | [Observations and actions](docs/guide.md#observations-and-actions), [Gymnasium and OpenEnv](docs/guide.md#gymnasium-and-openenv), [Controllers](docs/guide.md#controllers) |
+| Experiments | [Runner](docs/research.md#experiment-runner), [Manifest](docs/reference.md#manifest), [Data](docs/research.md#data-schema), [Metrics](docs/research.md#metrics), [STRATOS Lab](docs/guide.md#stratos-lab) |
+| Project | [Requirements](docs/history/requirements.md), [Engineering report](docs/history/engineering-report.md), [Decisions](docs/development.md#engineering-decisions), [Security](SECURITY.md), [Contributing](CONTRIBUTING.md) |
 
 `mkdocs serve` shows them as a site and fills in the tables that are generated from the code.
 
@@ -149,5 +149,5 @@ pip install -e ".[dev]" && pytest
 STRATOS is a research simulator. Its physics are normalised, tuned by hand and not calibrated against flight data; see
 [Limitations](docs/limitations.md).
 
-The licence is proprietary, all rights reserved. You need written permission to use, copy or change this software. See
-[LICENSE](LICENSE).
+STRATOS is released under the [MIT License](LICENSE). Some bundled files have other terms; see
+[Third-party notices](THIRD_PARTY_NOTICES.md).

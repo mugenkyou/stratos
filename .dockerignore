@@ -3,5 +3,5 @@
 **/__pycache__
 runs
 models
-telemetry_causal_rl.*
+data
 stratos/server/static

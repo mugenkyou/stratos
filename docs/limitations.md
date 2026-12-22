@@ -30,4 +30,3 @@
 
 - `episode_timeout_s` cannot interrupt a controller that never returns.
 - The Lab runs one experiment at a time and has no user accounts.
-- The licence does not allow use without written permission yet.

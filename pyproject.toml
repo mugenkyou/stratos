@@ -7,7 +7,8 @@ name = "stratos-fdir"
 description = "Satellite fault detection, isolation and recovery: simulator, controllers and benchmark"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dynamic = ["version"]
 dependencies = [
   "gymnasium>=0.29,<2",
@@ -48,7 +49,7 @@ include-package-data = false
 include = ["stratos*"]
 
 [tool.setuptools.package-data]
-# Without static/audio: the licence of the background music is unknown.
+# Without static/audio: the background music may not be redistributed.
 "stratos.server" = ["static/*.html", "static/assets/*", "static/textures/*"]
 
 [tool.ruff]
@@ -71,6 +72,9 @@ ignore = [
 "stratos/causal/dag_discovery.py" = ["E741"]
 "training/train_pure_causal.py" = ["E702", "B007"]
 "tests/test_plugins.py" = ["B018"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.mypy]
 packages = ["stratos"]

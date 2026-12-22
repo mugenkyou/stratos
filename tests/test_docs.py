@@ -62,7 +62,9 @@ def test_commands_exist(path):
 
 def test_tutorial_commands_run(tmp_path):
     pytest.importorskip("stable_baselines3")
-    for command in commands(ROOT / "docs" / "tutorials.md"):
+    for command in commands(ROOT / "docs" / "getting-started.md"):
+        if command[1] == "serve":    # never ends
+            continue
         command = [str(ROOT / c) if c.startswith(("examples/", "training/")) else c for c in command]
         start = [sys.executable, "-m", "stratos"] if command[0] == "stratos" else [sys.executable]
         result = subprocess.run(start + command[1:], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
@@ -73,7 +75,7 @@ def test_notebook_matches_the_tutorials():
     cells = json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]
     code = ["".join(c["source"]) + "\n" for c in cells if c["cell_type"] == "code"]
     assert "pip install" in code[0]
-    assert code[1:] == blocks(ROOT / "docs" / "tutorials.md", "python")
+    assert code[1:] == blocks(ROOT / "docs" / "getting-started.md", "python")
 
 
 def test_generated_tables_cover_the_code():
