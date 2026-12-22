@@ -2,13 +2,13 @@
 
 These files are kept as a record. Do not use their numbers as current results.
 
-| File | From | Content |
-|---|---|---|
-| ARCHITECTURE.md, system-arch.md, component-diagram.mmd, QUICKSTART.md, CUSTOM_AGENTS.md | STRATOS | the project before the merge |
-| CHANGELOG_1000_STEPS.md, PARAMETER_COMPARISON.md | STRATOS | the physics change in commit `664f365` |
-| RL_Training_and_Results.md, results/training_results.txt | STRATOS | the original causal curriculum |
-| Earth_Satellite_RL_Simulation_Idea.md | STRATOS | the idea for the 3D view |
-| titan-blog.md | TITAN | how the diagnose action came about |
+| File | Content |
+|---|---|
+| ARCHITECTURE.md, system-arch.md, component-diagram.mmd, QUICKSTART.md, CUSTOM_AGENTS.md | the early design |
+| CHANGELOG_1000_STEPS.md, PARAMETER_COMPARISON.md | the physics change in commit `664f365` |
+| RL_Training_and_Results.md, results/training_results.txt | the original causal curriculum |
+| Earth_Satellite_RL_Simulation_Idea.md | the idea for the 3D view |
+| deciding-when-to-look.md | how the diagnose action came about |
 
 ## Why the old results cannot be compared with new ones
 

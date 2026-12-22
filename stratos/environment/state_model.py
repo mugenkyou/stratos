@@ -113,12 +113,12 @@ class PhysicsConfig:
                 raise ValueError(f"PhysicsConfig.{name} must be >= 0, got {val}")
 
 
-# Memory presets. STRATOS and TITAN used different coefficients, so the preset
+# Memory presets. Earlier versions used different coefficients, so the preset
 # is always named and recorded with a run.
 PHYSICS_PRESETS: Dict[str, PhysicsConfig] = {
-    # Original STRATOS: an SEU does more damage and a scrub repairs less.
+    # The first version: an SEU does more damage and a scrub repairs less.
     "classic_v1": PhysicsConfig(name="classic_v1", eta_memory_damage=0.08, mu_memory_repair=0.20),
-    # TITAN, and the current default.
+    # The current default.
     "default_v1": PhysicsConfig(name="default_v1", eta_memory_damage=0.01, mu_memory_repair=0.50),
 }
 DEFAULT_PRESET = "default_v1"

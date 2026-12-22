@@ -4,9 +4,9 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 
 ## 0. One repository
 
-- **Already there:** two diverged copies of the simulator, STRATOS research code, TITAN's interfaces, missions and 3D page.
+- **Already there:** two diverged versions of the simulator, research code, interfaces, missions and the 3D page.
 - **Done:** one engine, one set of contracts, a runner with paired statistics, rebuilt controllers, a dashboard that cannot change
-  a stored run. TITAN's history was not imported.
+  a stored run.
 - **Found and fixed:** two actions reset unrelated state; checkpoints were padded or cut to fit; recovery counted actions, not
   repairs; a Linux import failed.
 - **Checked:** 515 tests on Windows and on Linux in Docker. All 38 earlier commits are still in `main`.

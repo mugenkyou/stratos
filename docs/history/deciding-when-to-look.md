@@ -1,33 +1,33 @@
-> **Historical document.** It describes the project before STRATOS and TITAN were
-> combined, and is kept as a record. Paths, action counts and results may not match
+> **Historical document.** It describes an earlier stage of STRATOS and
+> is kept as a record. Paths, action counts and results may not match
 > the current code. See [the history index](README.md) and the [main README](../../README.md).
 
-# TITAN: Deciding When to Look Before You Act
+# STRATOS: Deciding When to Look Before You Act
 
-> **TL;DR:** **titan-env** is a satellite fault-recovery OpenEnv where the agent can't see what's actually broken — only symptoms. The key design decision: give the agent a `diagnose` action that costs reward but reduces uncertainty. What falls out is a policy that learns when to look before it acts.
+> **TL;DR:** **stratos** is a satellite fault-recovery OpenEnv where the agent can't see what's actually broken — only symptoms. The key design decision: give the agent a `diagnose` action that costs reward but reduces uncertainty. What falls out is a policy that learns when to look before it acts.
 
 > **Links:**
-> - Repository README: [README.md](README.md)
+> - Repository README: [README.md](../../README.md)
 > - Demo video (YouTube): [https://youtu.be/AEybAPoSk48](https://youtu.be/AEybAPoSk48)
 
 ---
 
 A satellite is in eclipse. `cpu_temp` reads `0.62` — within thermal envelope, no flag set. `power_temp` has crept up by `0.04` over the last twelve steps. `current_draw` is wandering in a way that doesn't quite match the duty cycle. There is no fault flag in the observation. Nothing is *wrong* in the usual sense. Something is *becoming* wrong.
 
-![TITAN Detailed Analysis Console](./docs/analysis.jpeg)
-*The TITAN analysis console: live telemetry, fault injection, causal-agent state, and recovery statistics in one view.*
+![STRATOS Detailed Analysis Console](../images/analysis.png)
+*The STRATOS analysis console: live telemetry, fault injection, causal-agent state, and recovery statistics in one view.*
 
-This is the kind of state TITAN was built for. Not the obvious failure where memory integrity collapses to `0.2` and the right answer is "scrub memory." The harder one — where the agent is staring at a smear of borderline numbers and has to choose between **acting**, **waiting**, and **asking the system to tell it more**.
+This is the kind of state STRATOS was built for. Not the obvious failure where memory integrity collapses to `0.2` and the right answer is "scrub memory." The harder one — where the agent is staring at a smear of borderline numbers and has to choose between **acting**, **waiting**, and **asking the system to tell it more**.
 
 ---
 
 ## Why This Is Hard
 
-A common framing for "satellite control" is closed-loop control: observe a state, pick a corrective action, world responds. TITAN deliberately breaks this.
+A common framing for "satellite control" is closed-loop control: observe a state, pick a corrective action, world responds. STRATOS deliberately breaks this.
 
 Two things break the textbook setup.
 
-**The observation is not the state.** TITAN maintains true latent fault flags — `seu_flag`, `latchup_flag`, `thermal_fault_flag`, `memory_fault_flag`, `power_fault_flag` — and the public observation strips them. The agent sees `voltage`, `current_draw`, `battery`, `cpu_temp`, `power_temp`, `memory`, `cpu_load`, `signal`, `recent_fault_count`. The fault is in the world; only its symptoms reach the agent.
+**The observation is not the state.** STRATOS maintains true latent fault flags — `seu_flag`, `latchup_flag`, `thermal_fault_flag`, `memory_fault_flag`, `power_fault_flag` — and the public observation strips them. The agent sees `voltage`, `current_draw`, `battery`, `cpu_temp`, `power_temp`, `memory`, `cpu_load`, `signal`, `recent_fault_count`. The fault is in the world; only its symptoms reach the agent.
 
 **The same observation can mean different things.** Take a single step:
 
@@ -44,7 +44,7 @@ That reading is consistent with at least three latent states:
 
 A snapshot can't separate these. A short *trend* often can — `cpu_temp` rising before `power_temp` looks different from both rising together — but only if the policy is willing to keep a short memory and reason over it. Treating each step as fresh telemetry erases the only signal that disambiguates.
 
-![TITAN live mission view](./docs/analysis.jpeg)
+![STRATOS live mission view](../images/analysis.png)
 *The live mission view: Earth, sun, and satellite alongside the same observation channels (`Battery SOC`, `Voltage`, `CPU Temp`, `Power Temp`, `Memory Integrity`) and the latent fault categories (`SEU`, `Latch-up`, `Thermal Runaway`, `Memory Fault`, `Power Fault`) that the agent has to infer from those numbers.*
 
 ---
@@ -134,7 +134,7 @@ The policy is **Qwen3-1.7B** fine-tuned with **GRPO** (via Unsloth + Hugging Fac
 
 | Reward (training) | Loss (training) |
 |-------------------|-----------------|
-| ![Reward curve](./docs/reward_curve_grpo_qwen3.png) | ![Loss curve](./docs/loss_curve_grpo_qwen3.png) |
+| ![Reward curve](../images/reward_curve_grpo_qwen3.png) | ![Loss curve](../images/loss_curve_grpo_qwen3.png) |
 
 The shape is unsurprising: reward rises and stabilizes once the policy stops paying for blind interventions, loss decays as the action distribution concentrates on the (few) actually-useful commands per regime.
 
@@ -144,9 +144,9 @@ The shape is unsurprising: reward rises and stabilizes once the policy stops pay
 
 Two narrow claims, stated so they don't drift into philosophy.
 
-**Partial observability is the design parameter, not a curiosity.** The moment you hide the fault flags, the optimal policy stops being a lookup table from telemetry to action. It becomes a small inference problem with an explicit information-gathering action attached. TITAN makes that structure concrete in a domain where the cost of guessing is intuitive: you can feel the wasted battery.
+**Partial observability is the design parameter, not a curiosity.** The moment you hide the fault flags, the optimal policy stops being a lookup table from telemetry to action. It becomes a small inference problem with an explicit information-gathering action attached. STRATOS makes that structure concrete in a domain where the cost of guessing is intuitive: you can feel the wasted battery.
 
-**Trends are state.** A single observation `cpu_temp = 0.65` is not the same situation as `cpu_temp = 0.65` reached after a five-step climb from `0.55`. The latter has nonzero probability of thermal runaway; the former is operating warmth. TITAN doesn't expose this difference as a separate channel — it forces the policy (or the human reading the dashboard) to keep its own short memory and reason over it. That alignment between what the policy must learn and what an operator would actually reason about is the point.
+**Trends are state.** A single observation `cpu_temp = 0.65` is not the same situation as `cpu_temp = 0.65` reached after a five-step climb from `0.55`. The latter has nonzero probability of thermal runaway; the former is operating warmth. STRATOS doesn't expose this difference as a separate channel — it forces the policy (or the human reading the dashboard) to keep its own short memory and reason over it. That alignment between what the policy must learn and what an operator would actually reason about is the point.
 
 ---
 
@@ -154,7 +154,7 @@ Two narrow claims, stated so they don't drift into philosophy.
 
 Honest list.
 
-**The physics is a model, not a satellite.** `cpu_temp`, `power_temp`, and `battery_soc` are normalized scalars, not the output of a real thermal/electrical solver. Tuned to be informative, not certified. Anyone using TITAN as a pre-flight tool would replace the core with their own subsystem model.
+**The physics is a model, not a satellite.** `cpu_temp`, `power_temp`, and `battery_soc` are normalized scalars, not the output of a real thermal/electrical solver. Tuned to be informative, not certified. Anyone using STRATOS as a pre-flight tool would replace the core with their own subsystem model.
 
 **Fault taxonomy is small.** Five active fault types plus telemetry corruption. Real spacecraft have many more failure modes, and they correlate in ways the current `FaultInjector` doesn't capture.
 
@@ -174,10 +174,10 @@ The narrow claim is that you can build an environment where intelligent behavior
 
 The broader reason this matters is that real autonomous systems, in orbit or in a vehicle or behind an operations console, spend most of their time in exactly this regime. The fault is rarely labeled. The action is rarely free. The right move is often to look more carefully before committing.
 
-**titan-env** is a small environment that takes those constraints seriously, and a small frontend that makes the resulting decisions visible. Both pieces are necessary.
+**stratos** is a small environment that takes those constraints seriously, and a small frontend that makes the resulting decisions visible. Both pieces are necessary.
 
 ---
 
-*Code and environment live in this repository (`titan-env` package, OpenEnv entry **`TITAN`**). Model weights are not committed to the repo; see the setup notes in [README.md](README.md) for installation and task configs.*
+*Code and environment live in this repository (`stratos` package). Model weights are not committed to the repo; see the setup notes in [README.md](../../README.md) for installation and task configs.*
 
 *Demo video: [https://youtu.be/AEybAPoSk48](https://youtu.be/AEybAPoSk48).*

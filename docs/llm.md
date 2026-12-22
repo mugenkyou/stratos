@@ -30,4 +30,4 @@ Prompts contain telemetry and diagnosis reports only. A request has a timeout an
 retries. If it still fails, or the reply has no command, the action is `no_action` and the log records the
 error and that the reply was not valid. The logs also record token counts and the model name.
 
-The Qwen3 adapter trained for TITAN is private. It is not in this package and has no benchmark result here.
+The project's Qwen3 adapter is private. It is not in this package and has no benchmark result here.

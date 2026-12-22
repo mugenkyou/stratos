@@ -1,4 +1,4 @@
-# TITAN Earth-Satellite Visualization - Frontend
+# STRATOS browser pages
 
 3D visualization of satellite orbiting Earth with real-time Causal RL fault recovery.
 

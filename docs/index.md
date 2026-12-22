@@ -7,6 +7,8 @@ spacecraft really recovered.
 It is a research simulator. Its coefficients were tuned by hand and it is not validated for flight
 use; see [Limitations](limitations.md).
 
+![The live simulator](images/simulator.png)
+
 ## Five minutes
 
 ```bash

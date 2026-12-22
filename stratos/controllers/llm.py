@@ -3,7 +3,7 @@ Language-model controllers, independent of any particular model.
 
 A backend turns a prompt into a Completion. Two controllers use one:
   llm          one call per step: telemetry text in, one command out
-  llm_agents   the TITAN pair: a diagnostic agent, then a recovery agent
+  llm_agents   a pair: a diagnostic agent, then a recovery agent
 
 A failed or unusable reply becomes no_action and is counted in the step log,
 so model errors show up in the results instead of being hidden.

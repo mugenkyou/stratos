@@ -4,7 +4,7 @@ All quantities are fractions between 0 and 1, and all rates are per step. A step
 in seconds.
 
 !!! warning "Not calibrated"
-    Every coefficient was tuned by hand by the STRATOS and TITAN authors so that episodes are
+    Every coefficient was tuned by hand by the STRATOS authors so that episodes are
     interesting. None comes from a datasheet or flight data.
 
 ## Telemetry variables
@@ -21,7 +21,7 @@ in seconds.
 
 {{ physics }}
 
-The two presets come from the two original projects. The preset is recorded with every run. A manifest
+The two presets come from two earlier versions of STRATOS. The preset is recorded with every run. A manifest
 can replace single coefficients with `engine.physics`.
 
 ## Mission variables

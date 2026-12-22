@@ -1,20 +1,38 @@
+<div align="center">
+
 # STRATOS
 
-A simulator and benchmark for spacecraft fault detection, isolation and recovery (FDIR). Radiation
-causes faults, a controller sees noisy telemetry and picks one of eight actions, and STRATOS
-measures whether the spacecraft really recovered.
+**Break a satellite. See which controller can save it.**
 
-It has a seeded simulator, Gymnasium and OpenEnv interfaces, rule-based, PPO, causal and
-language-model controllers, a benchmark with paired statistics, and a browser lab that compares two
-strategies on the same faults.
+A simulator and benchmark for spacecraft fault detection, isolation and recovery.
 
-> **Licence:** proprietary, all rights reserved. See [LICENSE](LICENSE). You need written
-> permission to use, copy or change this software.
+[Quick start](#quick-start) · [Tutorials](docs/tutorials.md) · [Benchmark](#benchmark) · [Documentation](#documentation)
 
-> **Research simulator:** the physics are normalised and tuned by hand. They are not calibrated
-> against flight data. See [Limitations](docs/limitations.md).
+![The live simulator: a satellite orbits Earth while a controller repairs injected faults](docs/images/simulator.png)
 
-![STRATOS Lab](docs/images/lab.png)
+</div>
+
+Radiation damages the spacecraft. A controller sees noisy telemetry, never the fault itself, and picks one of
+eight actions. STRATOS then checks whether the spacecraft really recovered.
+
+- **Live 3D simulator.** Inject a fault and watch a controller diagnose and repair it.
+- **Fair comparisons.** Every controller meets the same faults, and each result has a 95% interval.
+- **Bring your own controller.** Rules, PPO, causal models and language models share one small interface.
+- **Repeatable.** The same settings and seed give the same episode.
+
+## Compare two strategies
+
+![STRATOS Lab: results and telemetry of two controllers on the same faults](docs/images/lab.png)
+
+STRATOS Lab runs both strategies on the same faults, then lets you replay every step. Here `diagnose_first`
+repairs the memory damage in this episode and `heuristic` does not. The table covers all ten episodes.
+
+<details>
+<summary><b>Live analysis console</b></summary>
+
+![Live analysis console during a solar storm](docs/images/analysis.png)
+
+</details>
 
 ## Install
 
@@ -56,7 +74,8 @@ obs, reward, terminated, truncated, info = env.step(7)    # diagnose
 print(info["diagnosis"])
 ```
 
-In the browser, build the pages once and start the server, then open <http://localhost:8000/lab.html>:
+In the browser, build the pages once and start the server, then open <http://localhost:8000> for the 3D
+simulator or <http://localhost:8000/lab.html> for the Lab:
 
 ```bash
 cd visualization/frontend && npm ci && npm run build && cd ../..    # once; needs Node.js 20.19, or 22.12 or later
@@ -117,11 +136,18 @@ The PPO policies are weak: only one training seed of three beats doing nothing h
 
 `mkdocs serve` shows them as a site and fills in the tables that are generated from the code.
 
-STRATOS combines two earlier projects, the original STRATOS and TITAN. Documents from before the
-merge are in [docs/history](docs/history/README.md).
+Documents from earlier stages of the project are in [docs/history](docs/history/README.md).
 
 ## Tests
 
 ```bash
 pip install -e ".[dev]" && pytest
 ```
+
+## Limits and licence
+
+STRATOS is a research simulator. Its physics are normalised, tuned by hand and not calibrated against flight data; see
+[Limitations](docs/limitations.md).
+
+The licence is proprietary, all rights reserved. You need written permission to use, copy or change this software. See
+[LICENSE](LICENSE).

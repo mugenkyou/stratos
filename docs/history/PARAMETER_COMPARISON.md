@@ -1,5 +1,5 @@
-> **Historical document.** It describes the project before STRATOS and TITAN were
-> combined, and is kept as a record. Paths, action counts and results may not match
+> **Historical document.** It describes an earlier stage of STRATOS and
+> is kept as a record. Paths, action counts and results may not match
 > the current code. See [the history index](README.md) and the [main README](../../README.md).
 
 # STRATOS Parameter Comparison: Before vs After

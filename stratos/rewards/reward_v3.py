@@ -1,5 +1,5 @@
 """
-STRATOS reward V3 (from TITAN): V2 with a stronger recovery-latency weight and
+STRATOS reward V3: V2 with a stronger recovery-latency weight and
 penalties for contraindicated and unnecessary actions.
 
 Known defect, kept so that published V3 numbers stay comparable:

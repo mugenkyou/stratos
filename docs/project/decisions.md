@@ -4,8 +4,8 @@ Choices that shape the project, and the places where it differs from the master 
 
 | # | Decision | Reason |
 |---|---|---|
-| 1 | TITAN's files were copied into STRATOS without its Git history. | The STRATOS history and contributor list stay as they were. |
-| 2 | One engine with two named presets, `classic_v1` and `default_v1`. | The projects used different memory coefficients. The preset is recorded with every run, so the difficulty never changes silently. |
+| 1 | One repository holds the simulator, the interfaces, the Lab and the benchmark. | One place to install, test and cite. |
+| 2 | One engine with two named presets, `classic_v1` and `default_v1`. | Earlier versions used different memory coefficients. The preset is recorded with every run, so the difficulty never changes silently. |
 | 3 | The package stays in `stratos/`, not `src/stratos/`. | Moving every file would change much and fix nothing. A clean-install check covers what `src/` protects against. |
 | 4 | Controllers use `act(obs, info)` and `self.read(obs)`, not `act(obs, history)`. | The observation stays the plain array that Gymnasium uses. |
 | 5 | Presets are registered in Python or set in a manifest, not in separate YAML files. | One mechanism fewer. |

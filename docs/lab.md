@@ -7,6 +7,8 @@ stratos serve --controller heuristic --controller mine=ppo:runs/models/mine
 
 Open <http://localhost:8000/lab.html>. In a source checkout, [build the pages](installation.md#browser-pages) first.
 
+![Results and telemetry of two strategies](images/lab.png)
+
 1. **Configure.** Choose the physics, the starting state, the faults or a benchmark track, the diagnosis
    noise, the seeds and two strategies.
 2. **Run both.** The page shows progress. You can open episodes that both strategies have finished while the

@@ -1,10 +1,10 @@
 flowchart TB
     subgraph Training["🎓 RL Training Pipeline"]
-        TR1["TITAN Env\n(Trajectory Collection)"]
+        TR1["STRATOS Env\n(Trajectory Collection)"]
         TR2["reward_v2.py\n(Multi-Objective Signal)"]
         TR3["GRPO Training\n(Unsloth + TRL)"]
         TR4["Qwen2.5-1.5B\n(Fine-tuned Model)"]
-        TR5["Checkpoint\nmodels/grpo_titan_final"]
+        TR5["Checkpoint\nmodels/grpo_final"]
     end
 
     subgraph Clients[Clients]
