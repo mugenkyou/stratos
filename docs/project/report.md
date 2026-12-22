@@ -39,13 +39,13 @@ What was found, done and checked at each milestone. Add to it; do not rewrite ol
 - **Done:** ruff, mypy, coverage, CI, this site with tables made from the code, governance and security files.
 - **Found and fixed:** 131 type errors, a music file with unknown rights in the wheel, `stratos serve` ending in a
   traceback without its extra, build tools with known vulnerabilities, and a manifest setting that could send an API key to
-  any server.
+  any server, and a Lab run that could hang for ever before it had written anything.
 - **Checked:** see the table below.
 
 | Check | Result |
 |---|---|
-| Tests on Windows, Python 3.13 | 630 passed |
-| Tests on Linux in Docker, fresh clone, Python 3.10 and 3.12 | 628 passed, 2 skipped (they need Chrome) on each |
+| Tests on Windows, Python 3.13 | 631 passed |
+| Tests on Linux in Docker, fresh clone of `e47b0ae`, Python 3.10 and 3.12 | 628 passed, 2 skipped (they need Chrome) on each |
 | Windows logs simulated again on Linux | 10 Hard episodes for each of 6 controllers, no differences |
 | Coverage without the Streamlit panel | 89% |
 | ruff, mypy | clean |
