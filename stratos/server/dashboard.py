@@ -1,7 +1,8 @@
 """
-Dashboard server: the 3D view, the analysis and decision pages, and their data.
+STRATOS Lab server: experiments (stratos.server.lab), the 3D view, the analysis
+and decision pages, and their data.
 
-Two sources feed the same pages:
+Two sources feed the live pages:
 
   sandbox   /ws                                        one live simulation. The
             operator can inject faults, change the radiation, reset and pause.
@@ -24,16 +25,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from stratos import __version__
+from stratos.api import parse_controller
 from stratos.contracts import ACTION_NAMES, OBS_V1, validate_action
 from stratos.controllers import make_controller
 from stratos.environment.actions import ActionType
 from stratos.environment.fault_injection import FaultType, RadiationProfile, get_profile
 from stratos.metrics import RECOVERY_RULES, recovery_of
 from stratos.runner import ControllerSpec, Manifest, build_env
+from stratos.server.lab import Limits, lab_router
 from stratos.store import Run, StoreError
 
 STATIC = Path(__file__).with_name("static")
@@ -42,6 +47,8 @@ FLAGS = {"seu": "seu_flag", "latchup": "latchup_flag", "thermal": "thermal_fault
          "memory": "memory_fault_flag", "power": "power_fault_flag"}
 TICKS_PER_SECOND = 2.0
 DEV_ORIGIN = "localhost:5173"
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+MAX_BODY = 64_000    # bytes
 _VIEW_COMMANDS = ("pause", "resume", "set_speed", "seek")
 
 
@@ -247,16 +254,23 @@ def replay_frames(run: Run, controller: str, seed: int, audit: bool = False) -> 
 
 
 def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "runs",
-               sandbox: bool = True, **options: Any) -> FastAPI:
+               sandbox: bool = True, limits: Limits = Limits(),
+               allowed_hosts: Optional[List[str]] = None, **options: Any) -> FastAPI:
     """
-    controllers  specs offered in the sandbox. Browsers choose from this list
-                 only, so a page cannot make the server load an arbitrary file.
-    runs         directory with stored runs
-    sandbox      False serves stored runs only
+    controllers    specs offered in the sandbox and the Lab, as [ID=]NAME[:PATH].
+                   Browsers choose from this list only, so a page cannot make the
+                   server load an arbitrary file.
+    runs           directory with stored runs
+    sandbox        False serves stored runs only: no live simulation, no new runs
+    limits         size of the experiments a browser may start
+    allowed_hosts  accepted Host headers; stops other sites from reaching a
+                   local server through DNS tricks
     """
     runs_dir = Path(runs)
     names = controllers or ["heuristic", "no_action", "random", "heuristic_v1", "rule_privileged"]
-    live = Sandbox([ControllerSpec(spec=c) for c in names], **options) if sandbox else None
+    specs = [parse_controller(c) for c in names]
+    live = Sandbox(specs, **options) if sandbox else None
+    router, jobs = lab_router(runs_dir, specs, limits, enabled=sandbox)
     clients: set[WebSocket] = set()
     lock = asyncio.Lock()
 
@@ -281,8 +295,31 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
         yield
         if task:
             task.cancel()
+        if jobs:
+            await asyncio.to_thread(jobs.close)
 
     app = FastAPI(title="STRATOS dashboard", version=__version__, lifespan=lifespan)
+
+    def same_site(headers: Mapping[str, str]) -> bool:
+        """Browsers send Origin. Other sites must not drive this server."""
+        origin = headers.get("origin")
+        return not origin or urlsplit(origin).netloc in (headers.get("host"), DEV_ORIGIN)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        if request.method not in ("GET", "HEAD"):
+            if not same_site(request.headers):
+                return JSONResponse({"detail": "requests from other sites are refused"}, 403)
+            if int(request.headers.get("content-length") or 0) > MAX_BODY or (
+                    "transfer-encoding" in request.headers):
+                return JSONResponse({"detail": "the request is too large"}, 413)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    if allowed_hosts:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
     def load(run_id: str) -> Run:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", run_id):
@@ -315,9 +352,7 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
             raise HTTPException(404, str(exc)) from None
 
     async def accept(ws: WebSocket) -> bool:
-        """Browsers send Origin. Refuse other sites, which could otherwise drive the sandbox."""
-        origin = ws.headers.get("origin")
-        if origin and urlsplit(origin).netloc not in (ws.headers.get("host"), DEV_ORIGIN):
+        if not same_site(ws.headers):
             await ws.close(code=1008)
             return False
         await ws.accept()
@@ -419,6 +454,7 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
         finally:
             receiver.cancel()
 
+    app.include_router(router)
     if STATIC.is_dir():
         app.mount("/", StaticFiles(directory=STATIC, html=True))
     else:
@@ -431,17 +467,19 @@ def create_app(controllers: Optional[List[str]] = None, runs: "str | Path" = "ru
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Serve the STRATOS dashboard")
+    parser = argparse.ArgumentParser(description="Serve STRATOS Lab and the dashboard")
     parser.add_argument("--host", default="127.0.0.1",
                         help="there is no login: only use another address on a network you trust")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--runs", default="runs", help="directory with stored runs")
-    parser.add_argument("--controller", action="append", dest="controllers", metavar="NAME[:PATH]",
-                        help="controller offered in the sandbox; repeat for more")
+    parser.add_argument("--controller", action="append", dest="controllers", metavar="[ID=]NAME[:PATH]",
+                        help="controller offered in the Lab and the sandbox; repeat for more")
     parser.add_argument("--read-only", action="store_true", help="stored runs only, no sandbox")
     args = parser.parse_args(argv)
     import uvicorn
-    uvicorn.run(create_app(args.controllers, args.runs, sandbox=not args.read_only),
+    hosts = ["127.0.0.1", "localhost", "[::1]"] if args.host in LOOPBACK else None
+    print(f"STRATOS Lab: http://localhost:{args.port}/lab.html", flush=True)
+    uvicorn.run(create_app(args.controllers, args.runs, sandbox=not args.read_only, allowed_hosts=hosts),
                 host=args.host, port=args.port)
 
 

@@ -29,7 +29,7 @@ def _run(args) -> int:
     manifest = Manifest.load(args.manifest)
     if args.workers:
         manifest.runtime.workers = args.workers
-    stored = run(manifest, args.out, resume=args.resume, progress=_progress)
+    stored = run(manifest, args.out, resume=args.resume, progress=_progress, run_id=args.run_id)
     _report(stored)
     return 0 if stored.meta["status"] == "completed" else 3
 
@@ -132,6 +132,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = add("run", _run, "run a manifest file")
     p.add_argument("manifest", type=Path)
     p.add_argument("--resume", type=Path, help="continue this run directory")
+    p.add_argument("--run-id", help="name of the new run directory")
     p.add_argument("--workers", type=int)
     p.add_argument("--out", default="runs")
 
