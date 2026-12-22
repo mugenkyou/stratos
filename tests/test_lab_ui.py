@@ -108,7 +108,7 @@ def browser(tmp_path_factory):
             time.sleep(0.1)
     yield port
     process.terminate()
-    process.wait(timeout=10)
+    process.wait(timeout=60)
 
 
 @pytest.fixture
