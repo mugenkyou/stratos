@@ -92,7 +92,9 @@ class TestCausalDegradation:
         before drain picks up — we therefore compare the peak reached, not the final
         value (which depends on when the episode terminated).
         """
-        history = self._run_and_collect(300)
+        # The passive drain rate is 0.0005 per step (0.002 when this test was
+        # written), so heating overtakes cooling near step 1300.
+        history = self._run_and_collect(1600)
         initial_temp = history[0]["temperature"]
         peak_temp = max(r["temperature"] for r in history)
         assert peak_temp > initial_temp, (
@@ -105,7 +107,8 @@ class TestCausalDegradation:
         CPU degradation only starts once temperature exceeds the safe
         threshold (~0.55). Run long enough to observe it.
         """
-        history = self._run_and_collect(500)
+        # Near step 1500 at the current drain rate; see the test above.
+        history = self._run_and_collect(1600)
         cpu_values = [r["cpu_health"] for r in history]
         # Must find at least some CPU degradation across the run
         assert cpu_values[0] > cpu_values[-1], (

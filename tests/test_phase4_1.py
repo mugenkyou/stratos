@@ -22,6 +22,7 @@ import tempfile
 import pytest
 
 from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
+from stratos.contracts import ACTION_NAMES
 from stratos.research.dataset import (
     DatasetBuilder,
     TrajectoryLogger,
@@ -43,14 +44,14 @@ def _make_env(seed: int = 42) -> StratosGymEnv:
         latchup_heat_range=p.latchup_heat_range,
         telemetry_noise_max=p.telemetry_noise_max, seed=seed,
     )
-    return StratosGymEnv(
+    return StratosGymEnv(track="privileged",
         fault_injector=FaultInjector(profile),
         max_steps=40,
     )
 
 
 def _make_no_fault_env() -> StratosGymEnv:
-    return StratosGymEnv(max_steps=30)
+    return StratosGymEnv(track="privileged", max_steps=30)
 
 
 # ---------------------------------------------------------------------------
@@ -202,8 +203,8 @@ class TestMetadataContents:
             meta = self._get_metadata(tmpdir, n_episodes=2, seed=0)
             act_space = meta["action_space"]
             assert act_space["type"] == "Discrete"
-            assert act_space["n"] == 7
-            assert len(act_space["action_names"]) == 4
+            assert act_space["n"] == 8
+            assert act_space["action_names"] == list(ACTION_NAMES)
 
     def test_radiation_profile_present(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -307,7 +307,9 @@ class TestBoundsSafety:
         for _ in range(200):
             obs, done, _ = env.step(ActionType.DO_NOTHING)
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert 0.0 <= v <= 1.0, f"[no-seed] {k}={v} out of [0,1]"
             if done:
                 break
@@ -319,7 +321,9 @@ class TestBoundsSafety:
         for _ in range(300):
             obs, done, _ = env.step(0)
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert 0.0 <= v <= 1.0, f"[seeded] {k}={v} out of [0,1]"
             if done:
                 break
@@ -423,7 +427,9 @@ class TestLongRunStability:
 
             # Check every observable field
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert np.isfinite(v), f"Step {step}: {k}={v} is non-finite"
                     assert 0.0 <= v <= 1.0, f"Step {step}: {k}={v} out of [0,1]"
 
@@ -444,7 +450,9 @@ class TestLongRunStability:
         for step in range(5000):
             obs, done, _ = env.step(ActionType.DO_NOTHING)
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert np.isfinite(v), f"Step {step}: {k}={v} non-finite"
                     assert 0.0 <= v <= 1.0, f"Step {step}: {k}={v} out of [0,1]"
             if done:

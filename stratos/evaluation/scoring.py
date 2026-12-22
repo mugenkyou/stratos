@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Iterable, List, Sequence
 
-from titan_env.evaluation.trajectory import EvaluationTrajectory
-from titan_env.tasks.registry import resolve_task_bundle
+from stratos.evaluation.trajectory import EvaluationTrajectory
+from stratos.tasks.registry import resolve_task_bundle
 
 
 def safe_score(score: float) -> float:

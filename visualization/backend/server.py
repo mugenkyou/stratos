@@ -1,5 +1,5 @@
 """
-TITAN Earth-Satellite Visualization Backend — LLM-Agent Edition
+STRATOS Earth-Satellite Visualization Backend — LLM-Agent Edition
 
 Drop-in replacement for the original heuristic-policy backend. The WebSocket
 protocol is preserved 1:1 so visualization/frontend (Three.js) keeps working
@@ -48,17 +48,17 @@ try:
 except Exception:  # noqa: BLE001
     FastLanguageModel = None  # type: ignore
 
-from titan_env.core.environment.actions import ActionType
-from titan_env.core.environment.fault_injection import (
+from stratos.environment.actions import ActionType
+from stratos.environment.fault_injection import (
     INTENSITY_PROFILES,
     FaultInjector,
     RadiationProfile,
 )
-from titan_env.core.environment.gym_env import TITANGymEnv
-from titan_env.interface.action_mapping import COMMAND_TO_ACTION
-from agent.diagnostic_agent import DiagnosticAgent
-from agent.memory import Memory
-from agent.recovery_agent import RecoveryAgent
+from stratos.environment.gym_env import StratosGymEnv
+from stratos.interface.action_mapping import COMMAND_TO_ACTION
+from stratos.agents.diagnostic_agent import DiagnosticAgent
+from stratos.agents.memory import Memory
+from stratos.agents.recovery_agent import RecoveryAgent
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -73,8 +73,8 @@ MAX_STEPS = 1000
 #              what actually resolves the injected faults.
 #   FAST_MODE: skip the LLM entirely, heuristic only. Good for laggy CPUs.
 #   ALWAYS   : run the LLM on every step. Slow on CPU; fast on CUDA+Unsloth.
-FAST_MODE   = os.environ.get("TITAN_FAST_MODE") == "1"
-ALWAYS_LLM  = os.environ.get("TITAN_ALWAYS_LLM") == "1"
+FAST_MODE   = os.environ.get("STRATOS_FAST_MODE") == "1"
+ALWAYS_LLM  = os.environ.get("STRATOS_ALWAYS_LLM") == "1"
 
 # Holdout-free profile so manual injection is the only fault source.
 NO_RANDOM_FAULTS_PROFILE = RadiationProfile(
@@ -140,7 +140,7 @@ def _load_model_and_tokenizer():
     if not cuda_available:
         LOG.warning(
             "Running on CPU — each LLM step will take 30-60s. "
-            "Set TITAN_FAST_MODE=1 for instant heuristic decisions instead."
+            "Set STRATOS_FAST_MODE=1 for instant heuristic decisions instead."
         )
     return model, tokenizer
 
@@ -300,13 +300,13 @@ def _heuristic_decide(state) -> tuple[dict, int, str]:
 # ---------------------------------------------------------------------------
 
 class SimulationManager:
-    """Owns one TITAN episode driven by the LLM diagnostic + recovery agents."""
+    """Owns one STRATOS episode driven by the LLM diagnostic + recovery agents."""
 
     def __init__(self) -> None:
-        self.env: Optional[TITANGymEnv] = None
+        self.env: Optional[StratosGymEnv] = None
         self.injector: Optional[FaultInjector] = None
         self.memory: Memory = Memory(max_size=5)
-        self.last_obs: Optional[np.ndarray] = None  # 11D from TITANGymEnv
+        self.last_obs: Optional[np.ndarray] = None  # 11D from StratosGymEnv
         self.step_count = 0
         self.episode = 1
         self.total_reward = 0.0
@@ -373,7 +373,7 @@ class SimulationManager:
             except Exception:  # noqa: BLE001
                 pass
 
-        self.env = TITANGymEnv(
+        self.env = StratosGymEnv(
             fault_injector=self.injector,
             reward_version="v3",
             training_mode=False,
@@ -864,7 +864,7 @@ class SimulationManager:
 
 sim = SimulationManager()
 sim_lock = asyncio.Lock()
-app = FastAPI(title="TITAN Visualization Backend (LLM)")
+app = FastAPI(title="STRATOS Visualization Backend (LLM)")
 
 
 def finalize_ws_payload(payload: dict) -> dict:
@@ -1064,10 +1064,10 @@ async def _startup() -> None:
         format="%(asctime)s [%(name)s] %(levelname)s %(message)s",
     )
     print("=" * 60)
-    print("TITAN Visualization Backend — LLM Edition")
+    print("STRATOS Visualization Backend — LLM Edition")
     print("=" * 60)
     if FAST_MODE:
-        print("[FAST_MODE] TITAN_FAST_MODE=1 set - skipping LLM, using heuristic policy.")
+        print("[FAST_MODE] STRATOS_FAST_MODE=1 set - skipping LLM, using heuristic policy.")
     else:
         print("Loading Qwen3-1.7B GRPO adapter (this can take a minute)...")
         model, tokenizer = _load_model_and_tokenizer()
@@ -1085,7 +1085,7 @@ async def _startup() -> None:
 @app.get("/")
 async def root() -> dict:
     return {
-        "status": "TITAN Visualization Backend running (LLM)",
+        "status": "STRATOS Visualization Backend running (LLM)",
         "ws": "/ws",
         "step": sim.step_count,
         "episode": sim.episode,
@@ -1168,7 +1168,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 
 if __name__ == "__main__":
     print("=" * 60)
-    print("TITAN Earth-Satellite Visualization — LLM Backend")
+    print("STRATOS Earth-Satellite Visualization — LLM Backend")
     print("=" * 60)
     print()
     print("Backend will start on http://localhost:8000")

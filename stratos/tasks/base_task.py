@@ -5,13 +5,14 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
-from titan_env.core.environment.actions import ActionType
-from titan_env.core.environment.titan_env import TITANEnv as CoreTITANEnv
-from titan_env.interface.openenv_wrapper import TITANEnv as OpenEnvTITANEnv
+from stratos.environment.actions import ActionType
+from stratos.environment.fault_injection import FaultInjector
+from stratos.environment.gym_env import StratosGymEnv
+from stratos.environment.stratos_env import StratosEnv
 
 StateDict = Dict[str, float]
 Trajectory = List[Dict[str, Any]]
-InitFn = Callable[[CoreTITANEnv, int], None]
+InitFn = Callable[[StratosEnv, int], None]
 SuccessFn = Callable[[StateDict, Trajectory], bool]
 ConstraintFn = Callable[[Trajectory], bool]
 
@@ -22,7 +23,7 @@ def _clip01(value: float) -> float:
 
 @dataclass(frozen=True)
 class BaseTask:
-    """Deterministic, evaluatable task specification for TITAN."""
+    """Deterministic, evaluatable task specification for STRATOS."""
 
     name: str
     max_steps: int
@@ -30,20 +31,31 @@ class BaseTask:
     success_fn: SuccessFn
     constraint_fn: ConstraintFn
 
-    def build_core_env(self, seed: int) -> CoreTITANEnv:
+    def build_injector(self, seed: int) -> Optional[FaultInjector]:
+        """Fault source of the mission; None when the only fault is the initial state."""
+        return None
+
+    def build_core_env(self, seed: int) -> StratosEnv:
         """Create task environment for deterministic runs."""
-        return CoreTITANEnv(max_steps=self.max_steps, seed=seed)
+        return StratosEnv(max_steps=self.max_steps, seed=seed,
+                          fault_injector=self.build_injector(seed))
 
-    def build_openenv_wrapper(self, seed: int) -> OpenEnvTITANEnv:
-        """Create OpenEnv wrapper bound to task-configured core env."""
-        return OpenEnvTITANEnv(core_env=self.build_core_env(seed))
+    def build_gym_env(self, seed: int, **kwargs: Any) -> StratosGymEnv:
+        """The mission as a Gymnasium environment; reset() applies the scenario."""
+        return StratosGymEnv(
+            fault_injector=self.build_injector(seed), max_steps=self.max_steps, seed=seed,
+            on_reset=lambda core, s: self._prepare(core, seed if s is None else s), **kwargs,
+        )
 
-    def reset(self, env: CoreTITANEnv, seed: int) -> StateDict:
+    def reset(self, env: StratosEnv, seed: int) -> StateDict:
         """Reset env then apply deterministic task-specific initialization."""
-        _ = env.reset()
+        env.reset()
+        return self._prepare(env, seed)
+
+    def _prepare(self, env: StratosEnv, seed: int) -> StateDict:
         self.init_fn(env, int(seed))
         self._clamp_state_in_place(env)
-        return dict(env._get_observation(env.state, fault_event=None))
+        return env.true_observation()
 
     def evaluate(self, trajectory: Trajectory) -> Dict[str, bool]:
         """Evaluate success and constraints from trajectory only."""
@@ -57,7 +69,7 @@ class BaseTask:
         self,
         actions: Sequence[ActionType | int],
         seed: int,
-        env: Optional[CoreTITANEnv] = None,
+        env: Optional[StratosEnv] = None,
     ) -> Trajectory:
         """Run a fixed action sequence and return trajectory records."""
         active_env = env if env is not None else self.build_core_env(seed)
@@ -93,7 +105,7 @@ class BaseTask:
         self,
         policy_fn: Callable[[StateDict, int], ActionType | int],
         seed: int,
-        env: Optional[CoreTITANEnv] = None,
+        env: Optional[StratosEnv] = None,
     ) -> Trajectory:
         """Run policy callback over at most max_steps and return trajectory."""
         active_env = env if env is not None else self.build_core_env(seed)
@@ -133,7 +145,7 @@ class BaseTask:
         return float(rng.uniform(low, high))
 
     @staticmethod
-    def _clamp_state_in_place(env: CoreTITANEnv) -> None:
+    def _clamp_state_in_place(env: StratosEnv) -> None:
         state = env.state.clamp_all()
         env.state.battery_level = _clip01(state.battery_level)
         env.state.temperature = _clip01(state.temperature)

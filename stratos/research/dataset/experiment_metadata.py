@@ -24,9 +24,11 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from stratos import __version__
+from stratos.contracts import ACTION_NAMES
 
-# Environment version tag — bump when physics model changes
-STRATOS_VERSION: str = "0.4.1"
+
+STRATOS_VERSION: str = __version__
 
 
 @dataclass
@@ -56,6 +58,8 @@ class ExperimentMetadata:
     observation_space: Dict[str, Any]
     action_space:      Dict[str, Any]
     extra:             Dict[str, Any] = field(default_factory=dict)
+    # Contract, reward and physics versions. Empty in files written before 0.5.
+    versions:          Dict[str, Any] = field(default_factory=dict)
 
     # ------------------------------------------------------------------
     # Factory
@@ -91,18 +95,12 @@ class ExperimentMetadata:
             "low":    float(env.observation_space.low.min()),
             "high":   float(env.observation_space.high.max()),
             "dtype":  str(env.observation_space.dtype),
-            "channels": [
-                "battery_level",
-                "temperature",
-                "cpu_health",
-                "communication_health",
-                "radiation_intensity",
-            ],
+            "channels": list(env.contract.names),
         }
         action_space = {
             "type":         "Discrete",
             "n":            int(env.action_space.n),
-            "action_names": ["DO_NOTHING", "REDUCE_LOAD", "RESET_CPU", "COOLING_MODE"],
+            "action_names": list(ACTION_NAMES),
         }
 
         return cls(
@@ -115,6 +113,7 @@ class ExperimentMetadata:
             observation_space=obs_space,
             action_space=action_space,
             extra=extra or {},
+            versions=env.describe(),
         )
 
     # ------------------------------------------------------------------
@@ -145,13 +144,14 @@ class ExperimentMetadata:
     @staticmethod
     def _extract_radiation_profile(env) -> Dict[str, Any]:
         """Pull fault probabilities from the injector, or return empty dict."""
-        injector = getattr(env, "_injector", None)
+        injector = env.core.injector
         if injector is None:
             return {"type": "none", "radiation_intensity": 0.0}
 
         p = injector.profile
         return {
             "type":                 "RadiationProfile",
+            **{k: list(v) if isinstance(v, tuple) else v for k, v in asdict(p).items()},
             "p_seu":                p.p_seu,
             "p_latchup":            p.p_latchup,
             "p_telemetry":          p.p_telemetry,

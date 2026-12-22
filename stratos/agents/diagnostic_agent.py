@@ -1,14 +1,13 @@
 """
-TITAN Diagnostic Agent
+STRATOS Diagnostic Agent
 
 Analyzes satellite telemetry to identify faults and severity.
 """
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 import numpy as np
-import torch
 
 
 class DiagnosticAgent:
@@ -16,17 +15,9 @@ class DiagnosticAgent:
     DiagnosticAgent uses an LLM to analyze telemetry and diagnose satellite faults.
     """
 
-    def __init__(self, model: Any, tokenizer: Any) -> None:
-        """
-        Parameters
-        ----------
-        model : Any
-            Qwen3 model prepared for inference.
-        tokenizer : Any
-            Tokenizer for the model.
-        """
-        self.model = model
-        self.tokenizer = tokenizer
+    def __init__(self, generate: Callable[[str], str]) -> None:
+        """generate(prompt) returns the model's reply; see stratos.controllers.llm."""
+        self._generate = generate
 
     def run(self, obs: np.ndarray, memory: List[str]) -> Dict[str, Any]:
         """
@@ -37,7 +28,7 @@ class DiagnosticAgent:
         obs : np.ndarray
             Observation array of shape (11,):
             [voltage, current_draw, battery_soc, cpu_temperature, power_temperature,
-             memory_integrity, cpu_load, delta_voltage, thermal_gradient, memory_drift, step_fraction]
+             memory_integrity, cpu_load, battery_delta, thermal_gradient, memory_drift, episode_progress]
         memory : List[str]
             Last N step summaries (e.g., from Memory.get())
 
@@ -54,13 +45,19 @@ class DiagnosticAgent:
             }
         """
         prompt = self._build_prompt(obs, memory)
-        raw_output = self._call_model(prompt)
+        raw_output = self._generate(prompt)
         result = self._parse_output(raw_output)
         result["raw_output"] = raw_output
         return result
 
     def _build_prompt(self, obs: np.ndarray, memory: List[str]) -> str:
-        """Build the diagnostic prompt from telemetry."""
+        """
+        Build the diagnostic prompt from telemetry.
+
+        The wording is the one the Qwen3 adapter was trained on. Its "Delta
+        Voltage" line has always carried battery_delta, and "Step Fraction"
+        episode_progress; renaming them would change the model's input.
+        """
         voltage, current_draw, battery_soc, cpu_temp, power_temp, \
             memory_integrity, cpu_load, delta_voltage, thermal_gradient, \
             memory_drift, step_fraction = obs
@@ -92,24 +89,6 @@ CONFIDENCE: [low/medium/high]
 REASONING: [one sentence]
 """
         return prompt
-
-    def _call_model(self, prompt: str) -> str:
-        """Call the model to generate a response."""
-        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
-
-        with torch.no_grad():
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=256,
-                temperature=0.7,
-                do_sample=True,
-            )
-
-        text = self.tokenizer.decode(
-            outputs[0][inputs.input_ids.shape[1]:],
-            skip_special_tokens=True
-        )
-        return text
 
     def _parse_output(self, raw_output: str) -> Dict[str, Any]:
         """

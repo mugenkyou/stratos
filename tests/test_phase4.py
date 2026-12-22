@@ -41,11 +41,11 @@ def _make_env(level: str = "medium", seed: int = 42, max_steps: int = 1000) -> S
         latchup_heat_range=p.latchup_heat_range,
         telemetry_noise_max=p.telemetry_noise_max, seed=seed,
     )
-    return StratosGymEnv(fault_injector=FaultInjector(profile), max_steps=max_steps)
+    return StratosGymEnv(track="privileged", fault_injector=FaultInjector(profile), max_steps=max_steps)
 
 
 def _make_no_fault_env(max_steps: int = 500, reward_version: str = "v2") -> StratosGymEnv:
-    return StratosGymEnv(max_steps=max_steps, reward_version=reward_version)
+    return StratosGymEnv(track="privileged", max_steps=max_steps, reward_version=reward_version)
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ class TestObsActionSpace:
         from gymnasium import spaces
         env = _make_no_fault_env()
         assert isinstance(env.action_space, spaces.Discrete)
-        assert env.action_space.n == 7
+        assert env.action_space.n == 8
 
     def test_obs_values_in_range(self):
         env = _make_env("high")
@@ -193,7 +193,7 @@ class TestRewardDesign:
         initial = SubsystemState(battery_level=0.101, temperature=0.2,
                                   cpu_health=1.0, communication_health=1.0)
         bounds = StateBounds(battery_critical=0.10)
-        env = StratosGymEnv(initial_state=initial, bounds=bounds, max_steps=500)
+        env = StratosGymEnv(track="privileged", initial_state=initial, bounds=bounds, max_steps=500)
         env.reset()
 
         # Keep stepping until failure
@@ -231,7 +231,7 @@ class TestTermination:
         initial = SubsystemState(battery_level=0.101, temperature=0.2,
                                   cpu_health=1.0, communication_health=1.0)
         bounds = StateBounds(battery_critical=0.10)
-        env = StratosGymEnv(initial_state=initial, bounds=bounds, max_steps=2000)
+        env = StratosGymEnv(track="privileged", initial_state=initial, bounds=bounds, max_steps=2000)
         env.reset()
         for _ in range(500):
             _, _, terminated, truncated, _ = env.step(ActionType.DO_NOTHING)

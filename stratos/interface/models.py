@@ -1,32 +1,43 @@
+"""OpenEnv message types, generated from the shared contracts."""
+
 from __future__ import annotations
 
-from typing import List
+from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, Field
+from openenv.core import Action as _Action
+from openenv.core import Observation as _Observation
+from openenv.core import State as _State
+from pydantic import Field, create_model
 
+from stratos.contracts import ACTION_NAMES, OBS_V1
 
-class Observation(BaseModel):
-    """Structured OpenEnv observation mapped from TITAN telemetry."""
-
-    voltage: float = Field(ge=0.0, le=1.0)
-    current_draw: float = Field(ge=0.0, le=1.0)
-    battery: float = Field(ge=0.0, le=1.0)
-    cpu_temp: float = Field(ge=0.0, le=1.0)
-    power_temp: float = Field(ge=0.0, le=1.0)
-    memory: float = Field(ge=0.0, le=1.0)
-    cpu_load: float = Field(ge=0.0, le=1.0)
-    signal: float = Field(ge=0.0, le=1.0)
-    recent_fault_count: float = Field(ge=0.0, le=1.0)
-    faults: List[str] = Field(default_factory=list)
+Command = Literal[ACTION_NAMES]  # type: ignore[valid-type]
 
 
-class Action(BaseModel):
-    """OpenEnv action model."""
+class StratosAction(_Action):
+    """One recovery command. Unknown commands fail validation."""
 
-    command: str = Field(min_length=1)
+    command: Command
 
 
-class Reward(BaseModel):
-    """OpenEnv reward model."""
+class _ObservationBase(_Observation):
+    """obs_v1 telemetry plus the reply to a diagnose command."""
 
-    value: float
+    diagnosis: Optional[Dict[str, Any]] = None
+    terminated: bool = False
+    truncated: bool = False
+
+
+StratosObservation = create_model(
+    "StratosObservation",
+    __base__=_ObservationBase,
+    **{f.name: (float, Field(ge=f.low, le=f.high, description=f.description)) for f in OBS_V1.fields},
+)
+
+
+class StratosState(_State):
+    """Public episode state. The true simulator state is never exposed."""
+
+    max_steps: int = 0
+    done: bool = False
+    contracts: Dict[str, str] = Field(default_factory=dict)

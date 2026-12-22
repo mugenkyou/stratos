@@ -1,9 +1,8 @@
 """
-TITAN — Phase 3: 7-Action Control System
+STRATOS action system (contract: action_v1).
 actions.py
 
-Expands action space from 4 → 7 discrete actions.  Each action now carries
-a richer ActionEffect that maps directly onto the Phase 2 physics engine
+Each action carries an ActionEffect that maps directly onto the Phase 2 physics engine
 (load_shedding, memory_scrub, thermal_throttle, power_cycle, recovery_effect).
 
 Backward-compat aliases keep all Phase 1–3 tests green without editing them:
@@ -36,6 +35,7 @@ import enum
 from dataclasses import dataclass, field
 from typing import Dict, Tuple
 
+from ..contracts import validate_action
 from .state_model import SubsystemState, _clamp
 
 
@@ -270,8 +270,7 @@ class ActionProcessor:
         """
         if action is None:
             action = ActionType.NO_ACTION
-        if isinstance(action, int):
-            action = ActionType(action)
+        action = ActionType(validate_action(action))
 
         dispatch = {
             ActionType.NO_ACTION:          cls._no_action,
@@ -373,7 +372,8 @@ class ActionProcessor:
         Best when temperature is climbing but CPU is still healthy.
         """
         c = _Coefficients
-        new_state = SubsystemState(
+        new_state = cls._copy_state(
+            state,
             battery_level=        _clamp(state.battery_level        + c.LS_BATTERY_COST),
             temperature=          _clamp(state.temperature          + c.LS_TEMP_REDUCTION),
             cpu_health=           _clamp(state.cpu_health           + c.LS_CPU_RECOVERY),
@@ -431,7 +431,8 @@ class ActionProcessor:
         Best when cpu_temperature is near-critical.
         """
         c = _Coefficients
-        new_state = SubsystemState(
+        new_state = cls._copy_state(
+            state,
             battery_level=        _clamp(state.battery_level        + c.TT_BATTERY_COST),
             temperature=          _clamp(state.temperature          + c.TT_TEMP_REDUCTION),
             cpu_health=           _clamp(state.cpu_health           + c.TT_CPU_DELTA),
@@ -488,16 +489,15 @@ class ActionProcessor:
     def _diagnose(cls, state: SubsystemState, step: int) -> Tuple[SubsystemState, ActionEffect]:
         """
         Diagnostic probe action. No direct intervention on plant state.
-        Cost: 0.35 (deduct from reward via action_cost)
-        Effect: find the top active fault, add fault_hint to the info dict
-        If no fault active: add fault_hint: "none" to info dict
+        Cost: 0.35, charged by the reward functions.
+        The effect records the true top fault for the audit log. Controllers
+        receive the noisy report that StratosEnv builds from it instead.
         """
         new_state = cls._copy_state(state)
         diagnostic_fault, diagnostic_severity = cls._highest_severity_active_fault(state)
-        fault_hint = diagnostic_fault if diagnostic_fault is not None else "none"
         effect = ActionEffect(
             action_type=ActionType.DIAGNOSE, step=step,
-            diagnostic_fault=fault_hint,
+            diagnostic_fault=diagnostic_fault or "none",
             diagnostic_severity=diagnostic_severity,
         )
         return new_state, effect

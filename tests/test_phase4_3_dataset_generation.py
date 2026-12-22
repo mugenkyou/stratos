@@ -2,11 +2,13 @@ import os
 import time
 import shutil
 import pandas as pd
+from stratos.contracts import PRIVILEGED_V1
+from stratos.research.dataset.trajectory_logger import dataset_columns
 from stratos.environment.gym_env import StratosGymEnv
 from stratos.research.experiments.experiment_runner import ExperimentRunner
 
 def test_dataset_unique_run_directory_and_not_overwritten():
-    env = StratosGymEnv(seed=42)
+    env = StratosGymEnv(track="privileged", seed=42)
     runner = ExperimentRunner(env, base_dir="tests/temp_runs", fmt="csv")
     
     # Run twice
@@ -25,7 +27,7 @@ def test_dataset_unique_run_directory_and_not_overwritten():
     shutil.rmtree("tests/temp_runs")
 
 def test_dataset_contains_next_state():
-    env = StratosGymEnv(seed=42)
+    env = StratosGymEnv(track="privileged", seed=42)
     runner = ExperimentRunner(env, base_dir="tests/temp_runs", fmt="csv")
     
     summary = runner.run(experiment_name="test_exp", policy_name="test_pol", n_episodes=1, seed=42)
@@ -45,7 +47,7 @@ def test_dataset_contains_next_state():
     # Check for new columns
     assert "episode_length" in df.columns
     assert "policy_name" in df.columns
-    assert len(df.columns) == 41
+    assert list(df.columns) == dataset_columns(PRIVILEGED_V1)
     
     # Verify values logic
     assert df.loc[0, "obs_voltage"] > 0
@@ -62,7 +64,7 @@ def test_dataset_contains_next_state():
     shutil.rmtree("tests/temp_runs")
 
 def test_dataset_changes_between_runs():
-    env = StratosGymEnv(max_steps=50) # Keep tests fast
+    env = StratosGymEnv(track="privileged", max_steps=50) # Keep tests fast
     runner = ExperimentRunner(env, base_dir="tests/temp_runs", fmt="csv")
     
     # Run with two different seeds to ensure different results

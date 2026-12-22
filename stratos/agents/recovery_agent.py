@@ -1,11 +1,13 @@
 """
-TITAN Recovery Agent
+STRATOS Recovery Agent
 
 Generates recovery actions based on diagnostic belief state using Qwen3.
 """
 
-from typing import Any, Dict, List, Optional
 import re
+from typing import Any, Callable, Dict, List
+
+from stratos.contracts import ACTION_NAMES
 
 
 class RecoveryAgent:
@@ -14,27 +16,9 @@ class RecoveryAgent:
     and recent memory of step outcomes.
     """
 
-    def __init__(self, model: Any, tokenizer: Any) -> None:
-        """
-        Parameters
-        ----------
-        model : Any
-            Qwen3 model prepared for inference.
-        tokenizer : Any
-            Tokenizer for the model.
-        """
-        self.model = model
-        self.tokenizer = tokenizer
-        self.valid_actions = [
-            "no_action",
-            "reset",
-            "memory_scrub",
-            "load_shedding",
-            "power_cycle",
-            "thermal_throttle",
-            "isolate",
-            "diagnose",
-        ]
+    def __init__(self, generate: Callable[[str], str]) -> None:
+        """generate(prompt) returns the model's reply; see stratos.controllers.llm."""
+        self._generate = generate
 
     def run(self, belief: Dict[str, Any], memory: List[str]) -> Dict[str, Any]:
         """
@@ -58,7 +42,7 @@ class RecoveryAgent:
             }
         """
         prompt = self._build_prompt(belief, memory)
-        raw_output = self._call_model(prompt)
+        raw_output = self._generate(prompt)
         result = self._parse_output(raw_output)
         result["raw_output"] = raw_output
         return result
@@ -99,23 +83,6 @@ ACTION: [exactly one action name from the list above]
 """
         return prompt
 
-    def _call_model(self, prompt: str) -> str:
-        """Call the model to generate a response."""
-        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
-        
-        output_ids = self.model.generate(
-            **inputs,
-            max_new_tokens=256,
-            temperature=0.7,
-            top_p=0.95,
-        )
-
-        response = self.tokenizer.decode(
-            output_ids[0][inputs["input_ids"].shape[1]:],
-            skip_special_tokens=True
-        )
-        return response
-
     def _parse_output(self, raw_output: str) -> Dict[str, Any]:
         """
         Parse model output to extract THOUGHT, ACTION, and optional <think> block.
@@ -123,6 +90,7 @@ ACTION: [exactly one action name from the list above]
         result = {
             "thought": "",
             "action": "no_action",
+            "valid": False,
             "think_trace": None,
         }
 
@@ -130,16 +98,16 @@ ACTION: [exactly one action name from the list above]
         if think_match:
             result["think_trace"] = think_match.group(1).strip()
 
-        thought_match = re.search(r"THOUGHT:\s*(.+?)(?:\n|$)", raw_output, re.IGNORECASE)
+        # Fields drafted inside the think block are not the answer.
+        answer = raw_output[think_match.end():] if think_match else raw_output
+
+        thought_match = re.search(r"THOUGHT:\s*(.+?)(?:\n|$)", answer, re.IGNORECASE)
         if thought_match:
             result["thought"] = thought_match.group(1).strip()
 
-        action_match = re.search(r"ACTION:\s*(\w+)", raw_output, re.IGNORECASE)
-        if action_match:
-            action_candidate = action_match.group(1).lower()
-            if action_candidate in self.valid_actions:
-                result["action"] = action_candidate
-            else:
-                result["action"] = "no_action"
+        action_match = re.search(r"ACTION:\s*(\w+)", answer, re.IGNORECASE)
+        if action_match and action_match.group(1).lower() in ACTION_NAMES:
+            result["action"] = action_match.group(1).lower()
+            result["valid"] = True
 
         return result

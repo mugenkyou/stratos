@@ -1,7 +1,7 @@
 """
-Mission descriptions for TITAN tasks.
+Mission descriptions for STRATOS tasks.
 
-This module provides human-readable mission descriptions for each TITAN task.
+This module provides human-readable mission descriptions for each STRATOS task.
 It maps task names to plain-English descriptions explaining the scenario and goals.
 
 NOTE: This is a standalone file. It does not import or alter any existing task files.

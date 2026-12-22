@@ -1,29 +1,22 @@
 """
-TITAN — Phase 1 + 2 + 3 + 5: Core State Engine + Fault Injection + Action System
-titan_env.py
+STRATOS core environment: the only owner of simulation state.
 
-Phase 5 additions:
-  - StateTransition.step() receives the environment RNG for reproducible noise
-  - Circular buffer (deque, maxlen=10) tracks the last 10 fault events
-  - recent_fault_count = len(non-None entries in buffer) / 10
-  - Fault flags (seu_flag, latchup_flag, thermal_fault_flag,
-    memory_fault_flag, power_fault_flag) are set on the true state after
-    StateTransition.step() using fault context from this step
-  - _get_observation() returns an ordered 13-key dict matching OBS_KEYS
-  - The 13 observation channels (in order):
-      voltage, current_draw, battery_soc, cpu_temperature, power_temperature,
-      memory_integrity, cpu_load, seu_flag, latchup_flag, thermal_fault_flag,
-      memory_fault_flag, power_fault_flag, recent_fault_count
+Gymnasium, OpenEnv, the missions, the runner and the dashboard all use this
+class. Everything it returns from step() is the internal view, including the
+true fault flags. Public interfaces filter it through a contract (see
+stratos.contracts and stratos.environment.observation).
 """
 
 from __future__ import annotations
 
 import collections
+from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from .state_model import (
+    PhysicsConfig,
     SubsystemState,
     StateBounds,
     StateTransition,
@@ -31,16 +24,19 @@ from .state_model import (
     _clamp,
     OBS_KEYS,
     OBS_DIM,
+    resolve_physics,
 )
-from .fault_injection import FaultInjector, FaultEvent, FaultType
+from ..contracts import validate_action
+from .diagnosis import DEFAULT_DIAGNOSIS_NOISE, build_report
+from .fault_injection import (
+    DIAGNOSIS_STREAM, PHYSICS_STREAM, FaultInjector, FaultEvent, FaultType,
+)
 from .actions import ActionType, ActionProcessor, ActionEffect
 
-# Re-export for any code that imported OBS_KEYS from titan_env directly
-    # Re-export for any code that imported OBS_KEYS from TITAN directly
-__all__ = ["TITANEnv", "OBS_KEYS", "OBS_DIM"]
+__all__ = ["StratosEnv", "OBS_KEYS", "OBS_DIM"]
 
 
-class TITANEnv:
+class StratosEnv:
     """
     Discrete-time satellite subsystem simulation environment.
 
@@ -63,7 +59,13 @@ class TITANEnv:
     fault_injector : FaultInjector | None
         Phase 2 fault injection engine. None → deterministic behaviour.
     seed : int | None
-        Seed for the physics noise RNG. None → non-reproducible.
+        Episode seed. Physics noise is only applied when a seed is set. It
+        also seeds the fault injector, unless the injector's profile has its
+        own seed; reset(seed=...) re-seeds both.
+    physics : str | PhysicsConfig | None
+        Physics preset name ("default_v1", "classic_v1") or a custom config.
+    diagnosis_noise : float
+        Probability that each field of a diagnosis report is corrupted.
     """
 
     def __init__(
@@ -73,18 +75,21 @@ class TITANEnv:
         max_steps: int = 5000,
         fault_injector: Optional[FaultInjector] = None,
         seed: Optional[int] = None,
+        physics: "str | PhysicsConfig | None" = None,
+        diagnosis_noise: float = DEFAULT_DIAGNOSIS_NOISE,
     ) -> None:
+        if not 0.0 <= diagnosis_noise <= 1.0:
+            raise ValueError(f"diagnosis_noise must be in [0, 1], got {diagnosis_noise}")
+        self.physics: PhysicsConfig = resolve_physics(physics)
+        self.diagnosis_noise = float(diagnosis_noise)
         self._initial_state: SubsystemState = initial_state or SubsystemState()
         self._sbounds: StateBounds = bounds or StateBounds()
         self._max_steps: int = max_steps
         self._injector: Optional[FaultInjector] = fault_injector
 
-        # Physics noise RNG (Phase 5)
-        # Use seed+1 so the physics RNG is independent from the fault injector RNG
-        # (both would otherwise start with the same seed). seed=None → deterministic Phase 1.
         self._seed = seed
-        physics_seed = (seed + 1) if seed is not None else None
-        self._rng: np.random.Generator = np.random.default_rng(physics_seed)
+        if seed is not None and fault_injector is not None and fault_injector.profile.seed is None:
+            fault_injector.reset(seed)
 
         # Runtime state
         self._state: SubsystemState = SubsystemState()
@@ -101,35 +106,24 @@ class TITANEnv:
         self._max_temperature:  float = 0.0
         self._min_battery_soc:  float = 1.0
 
+        self.last_diagnosis: Optional[dict] = None
         self.reset()
 
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
 
-    def reset(self) -> dict:
+    def reset(self, seed: Optional[int] = None) -> dict:
         """
-        Reset to initial conditions.
-        Re-seeds fault injector RNG and physics RNG for reproducibility.
+        Reset to initial conditions. A new seed re-seeds every random stream;
+        without one the previous episode's seeds are replayed.
         """
-        self._state = SubsystemState(
-            battery_level=        self._initial_state.battery_level,
-            temperature=          self._initial_state.temperature,
-            cpu_health=           self._initial_state.cpu_health,
-            communication_health= self._initial_state.communication_health,
-            voltage=              self._initial_state.voltage,
-            current_draw=         self._initial_state.current_draw,
-            battery_soc=          self._initial_state.battery_soc,
-            cpu_temperature=      self._initial_state.cpu_temperature,
-            power_temperature=    self._initial_state.power_temperature,
-            memory_integrity=     self._initial_state.memory_integrity,
-            cpu_load=             self._initial_state.cpu_load,
-            seu_flag=             0,
-            latchup_flag=         0,
-            thermal_fault_flag=   0,
-            memory_fault_flag=    0,
-            power_fault_flag=     0,
-            recent_fault_count=   0.0,
+        if seed is not None:
+            self._seed = int(seed)
+        self._state = replace(
+            self._initial_state,
+            seu_flag=0, latchup_flag=0, thermal_fault_flag=0,
+            memory_fault_flag=0, power_fault_flag=0, recent_fault_count=0.0,
         )
         self._step_count = 0
         self._done = False
@@ -142,11 +136,13 @@ class TITANEnv:
         self._max_temperature  = self._initial_state.temperature
         self._min_battery_soc  = self._initial_state.battery_soc
 
-        # Re-seed physics RNG
-        self._rng = np.random.default_rng(self._seed)
+        self.last_diagnosis = None
+        base = [] if self._seed is None else [self._seed]
+        self._rng = np.random.default_rng(base + [PHYSICS_STREAM] if base else None)
+        self._diagnosis_rng = np.random.default_rng(base + [DIAGNOSIS_STREAM] if base else None)
 
         if self._injector is not None:
-            self._injector.reset()
+            self._injector.reset(seed)
 
         obs = self._get_observation(self._state, fault_event=None)
         self._log_step(obs, done=False, failure_reason="",
@@ -182,6 +178,10 @@ class TITANEnv:
                 "Episode has ended. Call reset() before stepping again."
             )
 
+        # Validate before any state changes, so a bad action leaves the episode intact.
+        resolved_action = ActionType(0 if action is None else validate_action(action))
+        temperature_before = self._state.cpu_temperature
+
         self._step_count += 1
 
         # --- 1. Fault injection [Phase 2] ---
@@ -197,16 +197,19 @@ class TITANEnv:
         self._fault_buffer.append(fault_event)
 
         # --- 2. Action application [Phase 3] ---
-        if action is None:
-            resolved_action = ActionType.DO_NOTHING
-        elif isinstance(action, ActionType):
-            resolved_action = action
-        else:
-            resolved_action = ActionType(int(action))
-
         working_state, action_effect = ActionProcessor.apply(
             resolved_action, working_state, self._step_count
         )
+        self.last_diagnosis = None
+        if resolved_action == ActionType.DIAGNOSE:
+            self.last_diagnosis = build_report(
+                working_state,
+                self._injector.active_fault_severity if self._injector else {},
+                temperature_before,
+                self.diagnosis_noise,
+                self._diagnosis_rng,
+            )
+            action_effect.diagnostic_severity = self.last_diagnosis["truth"]["severity"]
 
         # --- 3. Causal + physics transition [Phase 1 + 2 + 5] ---
         # Only apply Gaussian noise when env was constructed with an explicit seed.
@@ -215,19 +218,22 @@ class TITANEnv:
         self._state = StateTransition.step(
             working_state,
             rng=physics_rng,
-            action_effect=action_effect,   # Phase 2: power + memory models use this
+            action_effect=action_effect,
+            physics=self.physics,
         )
 
         # --- 4. Flag computation [Phase 4 + 5] ---
-        # a) Radiation fault flags — fault injection can set these directly;
-        #    we also OR with threshold-based checks so both paths set the flag.
-        seu_flag     = 1 if (fault_event is not None and fault_event.fault_type == FaultType.SEU)          else 0
-        latchup_flag = 1 if (fault_event is not None and fault_event.fault_type == FaultType.LATCH_UP)      else 0
-
-        # b) New Phase 4 fault types from injection
-        thermal_inj = 1 if (fault_event is not None and fault_event.fault_type == FaultType.THERMAL_RUNAWAY)    else 0
-        memory_inj  = 1 if (fault_event is not None and fault_event.fault_type == FaultType.MEMORY_CORRUPTION)  else 0
-        power_inj   = 1 if (fault_event is not None and fault_event.fault_type == FaultType.POWER_FAULT)         else 0
+        # Several faults can fire in one step; each one sets its own flag.
+        fired = set()
+        if self._injector is not None:
+            fired = {e.fault_type for e in self._injector.events_at(self._step_count)}
+        if fault_event is not None:
+            fired.add(fault_event.fault_type)
+        seu_flag     = int(FaultType.SEU in fired)
+        latchup_flag = int(FaultType.LATCH_UP in fired)
+        thermal_inj  = int(FaultType.THERMAL_RUNAWAY in fired)
+        memory_inj   = int(FaultType.MEMORY_CORRUPTION in fired)
+        power_inj    = int(FaultType.POWER_FAULT in fired)
 
         # c) Threshold-based flags (OR with injection)
         thermal_fault = max(thermal_inj, 1 if self._state.temperature      > self._sbounds.temperature_max    else 0)
@@ -258,7 +264,7 @@ class TITANEnv:
 
         # --- 5b. Episode metrics update ---
         if fault_event is not None:
-            self._faults_triggered += 1
+            self._faults_triggered += max(1, len(fired))
         if resolved_action != ActionType.NO_ACTION:
             self._actions_taken += 1
         self._max_temperature = max(self._max_temperature, self._state.temperature)
@@ -279,9 +285,9 @@ class TITANEnv:
             "fault_subsystem": fault_event.subsystem if fault_event else None,
             "fault_severity_level": fault_event.severity_level if fault_event else 0,
             "action":          resolved_action.name,
-            # Reward components (for RL debugging)
-            "reward_survival":        1.0 if not done or not failed else 0.0,
-            "reward_failure_penalty": -50.0 if failed else 0.0,
+            "terminated":      failed,
+            "truncated":       timeout and not failed,
+            "diagnosis":       self.last_diagnosis["report"] if self.last_diagnosis else None,
             # Episode metrics
             "episode_faults_triggered": self._faults_triggered,
             "episode_actions_taken":    self._actions_taken,
@@ -336,6 +342,10 @@ class TITANEnv:
     def history(self) -> List[dict]:
         return list(self._history)
 
+    def true_observation(self) -> dict:
+        """The internal observation without sensor noise, for graders and audit logs."""
+        return self._get_observation(self._state, noisy=False)
+
     @property
     def step_count(self) -> int:
         return self._step_count
@@ -349,6 +359,14 @@ class TITANEnv:
         if self._injector is None:
             return []
         return [e.as_dict() for e in self._injector.fault_log]
+
+    def events_at(self, step: int) -> List[FaultEvent]:
+        """Every state fault that fired at a step."""
+        return [] if self._injector is None else self._injector.events_at(step)
+
+    @property
+    def injector(self) -> Optional[FaultInjector]:
+        return self._injector
 
     @property
     def action_space_size(self) -> int:
@@ -368,6 +386,7 @@ class TITANEnv:
         self,
         state: SubsystemState,
         fault_event: Optional[FaultEvent] = None,
+        noisy: bool = True,
     ) -> dict:
         """
         Generate observable telemetry.
@@ -425,7 +444,7 @@ class TITANEnv:
             )
 
         # Apply telemetry noise to physical channels only
-        if self._injector is not None:
+        if noisy and self._injector is not None:
             noise = self._injector.get_telemetry_noise(self._step_count)
             if noise is not None:
                 # Map old noise channel names → new physical obs channels
@@ -478,7 +497,7 @@ class TITANEnv:
 
     def __repr__(self) -> str:
         return (
-            f"TITANEnv("
+            f"StratosEnv("
             f"step={self._step_count}, done={self._done}, "
             f"battery={self._state.battery_level:.3f}, "
             f"temp={self._state.temperature:.3f}, "

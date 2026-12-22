@@ -12,6 +12,7 @@ Validates:
 
 import pytest
 
+from stratos.environment.fault_injection import get_profile
 from stratos.environment import (
     StratosEnv,
     SubsystemState,
@@ -35,14 +36,9 @@ def _clean_env() -> StratosEnv:
 
 def _high_rad_env(seed: int = 42) -> StratosEnv:
     """High-radiation environment with a fixed seed."""
-    p = INTENSITY_PROFILES["high"]
-    profile = RadiationProfile(
-        p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
-        seu_mag_range=p.seu_mag_range, latchup_drain_range=p.latchup_drain_range,
-        latchup_heat_range=p.latchup_heat_range,
-        telemetry_noise_max=p.telemetry_noise_max, seed=seed,
-    )
-    return StratosEnv(fault_injector=FaultInjector(profile), max_steps=2000)
+    # get_profile keeps every field. A hand-written partial copy used to drop
+    # the state-dependent fault rates here.
+    return StratosEnv(fault_injector=FaultInjector(get_profile("high", seed)), max_steps=2000)
 
 
 def _apply_once(action: ActionType, **state_kwargs) -> SubsystemState:
@@ -257,16 +253,13 @@ class TestPolicyComparison:
         Under high radiation, a simple temperature/CPU-reactive heuristic
         must survive longer than doing nothing.
         """
-        no_action_steps = self._run_steps(
-            _high_rad_env(seed=42), policy=None, max_steps=2000
-        )
-        heuristic_steps = self._run_steps(
-            _high_rad_env(seed=42), policy=heuristic_policy, max_steps=2000
-        )
-        assert heuristic_steps > no_action_steps, (
-            f"Heuristic ({heuristic_steps} steps) must outlast no-action "
-            f"({no_action_steps} steps) under high radiation."
-        )
+        for seed in (42, 43, 44):
+            no_action_steps = self._run_steps(_high_rad_env(seed), policy=None, max_steps=2000)
+            heuristic_steps = self._run_steps(_high_rad_env(seed), policy=heuristic_policy, max_steps=2000)
+            assert heuristic_steps > no_action_steps, (
+                f"Heuristic ({heuristic_steps} steps) must outlast no-action "
+                f"({no_action_steps} steps) under high radiation, seed {seed}."
+            )
 
     def test_no_action_baseline_fails_under_high_radiation(self):
         """No-action under high radiation must terminate before max_steps."""
@@ -352,7 +345,7 @@ class TestBackwardCompatibility:
 
     def test_action_space_size(self):
         env = StratosEnv()
-        assert env.action_space_size == 7   # 7 actions: NO_ACTION … ISOLATE_SUBSYSTEM
+        assert env.action_space_size == 8   # action_v1: NO_ACTION … DIAGNOSE
 
 
 # ---------------------------------------------------------------------------

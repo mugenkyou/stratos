@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from titan_env.tasks.base_task import BaseTask, StateDict, Trajectory
+from stratos.tasks.base_task import BaseTask, StateDict, Trajectory
 
 
 def _easy_init(env, seed: int) -> None:

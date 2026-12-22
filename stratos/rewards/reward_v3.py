@@ -1,8 +1,18 @@
+"""
+STRATOS reward V3 (from TITAN): V2 with a stronger recovery-latency weight and
+penalties for contraindicated and unnecessary actions.
+
+Known defect, kept so that published V3 numbers stay comparable:
+_severity_penalty reads "<fault>_severity_level", but the environment reports
+"<fault>_severity", so reward_severity_penalty is always 0. A fix changes the
+reward and needs a new version, not an edit here.
+"""
+
 from __future__ import annotations
 
 from typing import Dict, Tuple, Union
 
-from titan_env.core.environment.actions import ActionType, ACTION_COSTS
+from stratos.environment.actions import ActionType, ACTION_COSTS
 
 
 W1_UPTIME: float = 1.5
@@ -158,5 +168,6 @@ def compute_reward(
         "reward_severity_penalty": float(severity_level_penalty),
         "reward_contraindicated": float(contraindicated_penalty),
         "reward_diagnose_misuse": float(diagnose_penalty),
+        "reward_failure_penalty": float(failure_penalty),
     }
     return float(total), components

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from titan_env.core.environment.fault_injection import FaultInjector, INTENSITY_PROFILES
-from titan_env.core.environment.titan_env import TITANEnv as CoreTITANEnv
-from titan_env.tasks.base_task import BaseTask, StateDict, Trajectory
+from stratos.environment.fault_injection import FaultInjector, INTENSITY_PROFILES
+from stratos.tasks.base_task import BaseTask, StateDict, Trajectory
 
 
 def _hard_init(env, seed: int) -> None:
@@ -64,7 +63,7 @@ class HardMultiFaultSurvivalTask(BaseTask):
             constraint_fn=_hard_constraints,
         )
 
-    def build_core_env(self, seed: int) -> CoreTITANEnv:
+    def build_injector(self, seed: int) -> FaultInjector:
         profile = replace(
             INTENSITY_PROFILES["high"],
             radiation_intensity=0.50,
@@ -79,8 +78,7 @@ class HardMultiFaultSurvivalTask(BaseTask):
             base_power_rate=0.02,
             seed=int(seed),
         )
-        injector = FaultInjector(profile)
-        return CoreTITANEnv(max_steps=self.max_steps, seed=seed, fault_injector=injector)
+        return FaultInjector(profile)
 
 
 HARD_TASK = HardMultiFaultSurvivalTask()

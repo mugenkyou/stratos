@@ -17,6 +17,7 @@ import pytest
 import numpy as np
 
 from stratos.rewards.reward_v2 import (
+    MAX_REWARD_PER_STEP, WEIGHTS,
     compute_reward,
     _compute_uptime,
     _compute_fault_severity,
@@ -185,7 +186,7 @@ class TestRewardComponentsInInfo:
         total, components = compute_reward(_nominal_obs(), ActionType.NO_ACTION, False)
         required = {
             "reward_uptime", "reward_fault_severity", "reward_energy_usage",
-            "reward_latency", "reward_action_cost",
+            "reward_latency", "reward_action_cost", "reward_failure_penalty",
         }
         assert required == set(components.keys()), (
             f"Missing/extra keys: {set(components.keys())}"
@@ -198,19 +199,18 @@ class TestRewardComponentsInInfo:
             assert isinstance(v, float), f"{k} must be float, got {type(v)}"
 
     def test_total_equals_component_sum_plus_penalty(self):
-        """total must equal sum(components) + failure_penalty when terminated."""
+        """total must equal sum(components), which include the failure penalty."""
         for terminated in (False, True):
             total, components = compute_reward(_nominal_obs(), ActionType.NO_ACTION, terminated)
             expected = sum(components.values())
-            if terminated:
-                expected += FAILURE_PENALTY
+            assert components["reward_failure_penalty"] == (FAILURE_PENALTY if terminated else 0.0)
             assert total == pytest.approx(expected, abs=1e-6), (
                 f"terminated={terminated}: total={total:.4f} != sum={expected:.4f}"
             )
 
     def test_gym_env_step_info_has_v2_components(self):
         """StratosGymEnv step info must include all 5 v2 component keys."""
-        env = StratosGymEnv(reward_version="v2")
+        env = StratosGymEnv(track="privileged", reward_version="v2")
         env.reset()
         _, _, terminated, _, info = env.step(0)
         required = {
@@ -226,10 +226,15 @@ class TestRewardComponentsInInfo:
 # 5. Reward range stays stable
 # ---------------------------------------------------------------------------
 
+# Derived from the weights. The literals used before (-3.5, +1, -40) matched
+# V2 weights that were changed on purpose without updating this test.
+_MIN_STEP_REWARD = -sum(w for k, w in WEIGHTS.items() if k != "w1_uptime")
+
+
 class TestRewardRange:
 
     def test_reward_range_stays_stable(self):
-        """Non-terminal reward must stay within [-3.5, +1]."""
+        """Non-terminal reward must stay within the range its weights allow."""
         test_cases = [
             _nominal_obs(),
             _obs(seu_flag=1.0, latchup_flag=1.0, thermal_fault_flag=1.0,
@@ -239,14 +244,14 @@ class TestRewardRange:
         for obs in test_cases:
             for action in range(7):
                 total, _ = compute_reward(obs, ActionType(action), False)
-                assert -3.5 <= total <= 1.0, (
-                    f"Reward {total:.4f} out of [-3.5, +1] for action={action}"
+                assert _MIN_STEP_REWARD <= total <= MAX_REWARD_PER_STEP, (
+                    f"Reward {total:.4f} out of range for action={action}"
                 )
 
     def test_terminal_reward_is_strongly_negative(self):
         """On failure, reward must be well below 0."""
         total, _ = compute_reward(_nominal_obs(), ActionType.NO_ACTION, terminated=True)
-        assert total < -40.0, f"Terminal reward should be << 0: {total:.4f}"
+        assert total <= FAILURE_PENALTY + MAX_REWARD_PER_STEP, f"Terminal reward should be << 0: {total:.4f}"
 
     def test_best_reward_at_nominal_no_action(self):
         """Best achievable reward: nominal state, NO_ACTION, no failure."""
@@ -255,12 +260,12 @@ class TestRewardRange:
         assert total > 0.5, f"Nominal no-action reward should be positive: {total:.4f}"
 
     def test_gym_reward_within_range(self):
-        """Over 100 gym steps, rewards must stay in [-55, +1]."""
-        env = StratosGymEnv(reward_version="v2")
+        """Over 100 gym steps, rewards must stay in range, failure included."""
+        env = StratosGymEnv(track="privileged", reward_version="v2")
         env.reset()
         for _ in range(100):
             _, reward, terminated, _, _ = env.step(0)
-            assert -55.0 <= reward <= 1.0, f"reward {reward:.4f} out of range"
+            assert FAILURE_PENALTY + _MIN_STEP_REWARD <= reward <= MAX_REWARD_PER_STEP, f"reward {reward:.4f} out of range"
             if terminated:
                 env.reset()
 
@@ -328,12 +333,12 @@ class TestRewardVersionSwitching:
 
     def test_v2_is_default(self):
         """StratosGymEnv default reward_version must be v2."""
-        env = StratosGymEnv()
+        env = StratosGymEnv(track="privileged")
         assert env._reward_version == "v2"
 
     def test_v1_backward_compat(self):
         """StratosGymEnv(reward_version='v1') must still return v1 components."""
-        env = StratosGymEnv(reward_version="v1")
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
         _, _, _, _, info = env.step(0)
         assert info["reward_version"] == "v1"
@@ -341,8 +346,8 @@ class TestRewardVersionSwitching:
 
     def test_v2_info_has_different_keys_than_v1(self):
         """v2 info keys must differ from v1 info keys."""
-        env_v1 = StratosGymEnv(reward_version="v1")
-        env_v2 = StratosGymEnv(reward_version="v2")
+        env_v1 = StratosGymEnv(track="privileged", reward_version="v1")
+        env_v2 = StratosGymEnv(track="privileged", reward_version="v2")
         env_v1.reset(); env_v2.reset()
         _, _, _, _, info_v1 = env_v1.step(0)
         _, _, _, _, info_v2 = env_v2.step(0)

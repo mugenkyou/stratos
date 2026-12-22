@@ -1,1 +1,1 @@
-"""Server package required by OpenEnv validator."""
+"""OpenEnv server."""

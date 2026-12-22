@@ -1,5 +1,5 @@
 """
-TITAN Memory System
+STRATOS Memory System
 
 Tracks recent step outcomes to provide context for recovery decisions.
 """

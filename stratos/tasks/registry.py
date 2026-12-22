@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Dict, Tuple
 
-from titan_env.graders.grader_easy import grade_easy
-from titan_env.graders.grader_hard import grade_hard
-from titan_env.graders.grader_medium import grade_medium
-from titan_env.tasks.base_task import BaseTask
-from titan_env.tasks.task_easy import EASY_TASK
-from titan_env.tasks.task_hard import HARD_TASK
-from titan_env.tasks.task_medium import MEDIUM_TASK
+from stratos.graders.grader_easy import grade_easy
+from stratos.graders.grader_hard import grade_hard
+from stratos.graders.grader_medium import grade_medium
+from stratos.tasks.base_task import BaseTask
+from stratos.tasks.task_easy import EASY_TASK
+from stratos.tasks.task_hard import HARD_TASK
+from stratos.tasks.task_medium import MEDIUM_TASK
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ def resolve_task_bundle(name: str) -> TaskBundle:
     """Resolve a task name to its task/grader pair."""
     key = name.strip().lower()
     if key not in _TASK_BUNDLES:
-        raise KeyError(f"Unknown TITAN task: {name}")
+        raise KeyError(f"Unknown STRATOS task: {name}")
     return _TASK_BUNDLES[key]
 
 

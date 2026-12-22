@@ -58,20 +58,20 @@ def _make_seeded_env(seed: int = 42) -> StratosEnv:
 class TestActionSpace:
 
     def test_action_space_size(self):
-        """Gym environment must expose Discrete(7)."""
-        env = StratosGymEnv()
-        assert env.action_space.n == 7
+        """Gym environment must expose Discrete(8)."""
+        env = StratosGymEnv(track="privileged")
+        assert env.action_space.n == 8
 
     def test_all_7_actions_are_valid(self):
         """ActionProcessor must accept all 7 canonical integer values."""
         state = SubsystemState()
-        for i in range(7):
+        for i in range(8):
             _, effect = ActionProcessor.apply(i, state, step=i)
             assert effect.action_type == ActionType(i)
 
     def test_action_space_size_utility(self):
         """action_space_size() must return 7."""
-        assert ActionProcessor.action_space_size() == 7
+        assert ActionProcessor.action_space_size() == 8
 
     def test_invalid_action_raises(self):
         """Actions outside 0–6 must raise ValueError."""
@@ -210,7 +210,7 @@ class TestActionPhysics:
 
 class TestStateBounds:
 
-    @pytest.mark.parametrize("action", list(range(7)))
+    @pytest.mark.parametrize("action", list(range(8)))
     def test_action_does_not_break_bounds(self, action):
         """Every action must leave all state variables in [0, 1]."""
         state = SubsystemState(
@@ -225,7 +225,7 @@ class TestStateBounds:
                 f"Action {action}: state.{k}={v} out of [0, 1]"
             )
 
-    @pytest.mark.parametrize("action", list(range(7)))
+    @pytest.mark.parametrize("action", list(range(8)))
     def test_action_at_extreme_state_stays_bounded(self, action):
         """Actions on boundary states must not produce invalid output."""
         # Stressed state: low battery, high temp, low memory
@@ -257,7 +257,9 @@ class TestLongRunRandomPolicy:
             action = int(rng.integers(0, 7))
             obs, done, _ = env.step(action)
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert np.isfinite(v), f"Step {step}: {k}={v} non-finite"
                     assert 0.0 <= v <= 1.0, f"Step {step}: {k}={v} out of [0,1]"
             if done:
@@ -269,10 +271,12 @@ class TestLongRunRandomPolicy:
         env = _make_seeded_env(seed=7)
         env.reset()
         for step in range(5000):
-            action = int(policy_rng.integers(0, 7))
+            action = int(policy_rng.integers(0, 8))
             obs, done, _ = env.step(action)
             for k, v in obs.items():
-                if isinstance(v, (int, float)):
+                if k.endswith("_severity") or k == "severity_level_total":
+                    assert v in range(16)    # integer levels: 0-3 per fault, not a fraction
+                elif isinstance(v, (int, float)):
                     assert np.isfinite(v), f"Step {step}: {k}={v} non-finite"
                     assert 0.0 <= v <= 1.0, f"Step {step}: {k}={v} out of [0,1]"
             if done:
@@ -280,7 +284,7 @@ class TestLongRunRandomPolicy:
 
     def test_gym_random_action_stays_bounded(self):
         """Gym wrapper random sampling must keep obs in Box bounds for 1000 steps."""
-        env = StratosGymEnv()
+        env = StratosGymEnv(track="privileged")
         obs, _ = env.reset()
         for step in range(1000):
             action = env.action_space.sample()

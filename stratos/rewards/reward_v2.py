@@ -211,6 +211,7 @@ def compute_reward(
         "reward_energy_usage":    float(-W3_ENERGY_USAGE    * energy),
         "reward_latency":         float(-W4_RECOVERY_LATENCY * latency),
         "reward_action_cost":     float(-W5_ACTION_COST      * cost),
+        "reward_failure_penalty": float(failure_penalty),
     }
     return float(total), components
 

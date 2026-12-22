@@ -1,7 +1,7 @@
-from titan_env.tasks.task_easy import EASY_TASK
-from titan_env.tasks.task_medium import MEDIUM_TASK
-from titan_env.tasks.task_hard import HARD_TASK, HardMultiFaultSurvivalTask
-from titan_env.tasks.registry import (
+from stratos.tasks.task_easy import EASY_TASK
+from stratos.tasks.task_medium import MEDIUM_TASK
+from stratos.tasks.task_hard import HARD_TASK, HardMultiFaultSurvivalTask
+from stratos.tasks.registry import (
     TaskBundle,
     available_task_names,
     get_grader,

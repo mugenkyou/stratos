@@ -1,9 +1,9 @@
 """
-TITAN — Phase 1 + 2: Core State Engine + Physics Model Upgrade
+STRATOS core state engine and physics.
 state_model.py
 
 Phase 2 additions:
-    - Centralized OBS_KEYS (moved here from titan_env.py)
+    - Centralized OBS_KEYS (moved here from stratos.py)
   - Physics parameter block (8 named constants)
   - Five dedicated subsystem update functions:
       update_cpu_temperature()  — thermal model
@@ -23,7 +23,7 @@ Observation schema (13D, in order):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -65,8 +65,8 @@ GAMMA_LATCHUP:    float = 0.35
 DELTA_RECOVERY:   float = 0.10
 
 # Memory model
-ETA_MEMORY_DAMAGE: float = 0.01  # reduced for easy task achievability
-MU_MEMORY_REPAIR:  float = 0.50  # increased for faster recovery
+ETA_MEMORY_DAMAGE: float = 0.01  # default_v1; see PHYSICS_PRESETS
+MU_MEMORY_REPAIR:  float = 0.50
 
 # Battery model
 SOLAR_CHARGE:     float = 0.15
@@ -89,15 +89,15 @@ POWER_FAULT_VOLTAGE_AMP:  float = 0.05   # voltage perturbation amplitude when p
 # PhysicsConfig dataclass — injectable wrapper around the constants above
 # ---------------------------------------------------------------------------
 
-@dataclass
+@dataclass(frozen=True)
 class PhysicsConfig:
     """
-    Centralized, tunable physics coefficients.
+    Named physics coefficients, passed to StateTransition.step().
 
-    Default values mirror the module-level constants.  Pass a custom
-    PhysicsConfig to StateTransition.step() for unit tests or experiments
-    that need non-default physics.
+    All values are per-step rates on normalised quantities. They were tuned by
+    hand for the research simulator and are not calibrated against flight data.
     """
+    name:              str   = "default_v1"
     alpha_heat_gen:    float = ALPHA_HEAT_GEN
     beta_cooling:      float = BETA_COOLING
     cooling_headroom:  float = COOLING_HEADROOM
@@ -109,9 +109,30 @@ class PhysicsConfig:
     workload_noise_std: float = WORKLOAD_NOISE_STD
 
     def __post_init__(self):
-        """Validate all coefficients are positive."""
         for name, val in self.__dict__.items():
-            assert val >= 0.0, f"PhysicsConfig.{name} must be >= 0, got {val}"
+            if name != "name" and not val >= 0.0:
+                raise ValueError(f"PhysicsConfig.{name} must be >= 0, got {val}")
+
+
+# Memory presets. STRATOS and TITAN used different coefficients, so the preset
+# is always named and recorded with a run.
+PHYSICS_PRESETS: Dict[str, PhysicsConfig] = {
+    # Original STRATOS: an SEU does more damage and a scrub repairs less.
+    "classic_v1": PhysicsConfig(name="classic_v1", eta_memory_damage=0.08, mu_memory_repair=0.20),
+    # TITAN, and the current default.
+    "default_v1": PhysicsConfig(name="default_v1", eta_memory_damage=0.01, mu_memory_repair=0.50),
+}
+DEFAULT_PRESET = "default_v1"
+
+
+def resolve_physics(physics: "str | PhysicsConfig | None") -> PhysicsConfig:
+    """Look up a preset by name. An unknown name is an error, not a default."""
+    if isinstance(physics, PhysicsConfig):
+        return physics
+    name = DEFAULT_PRESET if physics is None else physics
+    if name not in PHYSICS_PRESETS:
+        raise ValueError(f"Unknown physics preset {name!r}. Choose from: {', '.join(PHYSICS_PRESETS)}")
+    return PHYSICS_PRESETS[name]
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +164,7 @@ class SubsystemState:
     memory_integrity     : SRAM/flash integrity   (Phase 2: physics-driven)
     cpu_load             : processor utilisation  (Phase 2: physics-driven)
 
-    Fault flags (set by titan_env, reset each step)
+    Fault flags (set by stratos, reset each step)
     -------------------------------------------------
     seu_flag, latchup_flag, thermal_fault_flag,
     memory_fault_flag, power_fault_flag, recent_fault_count
@@ -237,6 +258,7 @@ class StateBounds:
 def update_cpu_temperature(
     state: SubsystemState,
     rng: "np.random.Generator | None" = None,
+    cfg: PhysicsConfig = PhysicsConfig(),
 ) -> float:
     """
     Thermal Model
@@ -248,14 +270,15 @@ def update_cpu_temperature(
     ε ~ N(0, 0.01) when rng is not None, else 0.
     """
     noise = float(rng.normal(0.0, 0.01)) if rng is not None else 0.0
-    headroom = max(COOLING_HEADROOM, 1.0 - state.cpu_temperature)
-    delta = ALPHA_HEAT_GEN * state.cpu_load - BETA_COOLING * headroom
+    headroom = max(cfg.cooling_headroom, 1.0 - state.cpu_temperature)
+    delta = cfg.alpha_heat_gen * state.cpu_load - cfg.beta_cooling * headroom
     return clamp(state.cpu_temperature + delta + noise)
 
 
 def update_current_draw(
     state: SubsystemState,
     load_shedding: float = 0.0,
+    cfg: PhysicsConfig = PhysicsConfig(),
 ) -> float:
     """
     Power Model
@@ -266,14 +289,14 @@ def update_current_draw(
     load_shedding (0–1): fraction of power shed by REDUCE_LOAD action.
     """
     if state.latchup_flag:
-        new_current = state.current_draw * (1.0 + GAMMA_LATCHUP)
+        new_current = state.current_draw * (1.0 + cfg.gamma_latchup)
     else:
-        new_current = state.current_draw * (1.0 - DELTA_RECOVERY)
+        new_current = state.current_draw * (1.0 - cfg.delta_recovery)
     new_current -= load_shedding * 0.5
     return clamp(new_current)
 
 
-def update_battery_soc(state: SubsystemState) -> float:
+def update_battery_soc(state: SubsystemState, cfg: PhysicsConfig = PhysicsConfig()) -> float:
     """
     Battery Model
     -------------
@@ -284,22 +307,23 @@ def update_battery_soc(state: SubsystemState) -> float:
     Note: solar_charge is ADDED (not subtracted).
     """
     energy_consumption = state.current_draw * state.voltage
-    return clamp(state.battery_soc - energy_consumption + SOLAR_CHARGE)
+    return clamp(state.battery_soc - energy_consumption + cfg.solar_charge)
 
 
 def update_memory_integrity(
     state: SubsystemState,
     memory_scrub: bool = False,
+    cfg: PhysicsConfig = PhysicsConfig(),
 ) -> float:
     """
     Memory Corruption Model
     -----------------------
     M(t+1) = clamp( M(t) - η*seu_flag + μ*memory_scrub )
 
-    memory_scrub (bool): True when RESET_CPU action is applied.
+    memory_scrub (bool): True when MEMORY_SCRUB is applied.
     """
-    damage = ETA_MEMORY_DAMAGE * float(state.seu_flag)
-    repair = MU_MEMORY_REPAIR if memory_scrub else 0.0
+    damage = cfg.eta_memory_damage * float(state.seu_flag)
+    repair = cfg.mu_memory_repair if memory_scrub else 0.0
     return clamp(state.memory_integrity - damage + repair)
 
 
@@ -307,6 +331,7 @@ def update_cpu_load(
     state: SubsystemState,
     load_shedding: float = 0.0,
     rng: "np.random.Generator | None" = None,
+    cfg: PhysicsConfig = PhysicsConfig(),
 ) -> float:
     """
     CPU Load Dynamics
@@ -322,7 +347,7 @@ def update_cpu_load(
     Mean-reversion pulls L toward nominal (0.30) each step at rate 0.05.
     ε ~ N(0, WORKLOAD_NOISE_STD) when rng is not None, else 0.
     """
-    noise = float(rng.normal(0.0, WORKLOAD_NOISE_STD)) if rng is not None else 0.0
+    noise = float(rng.normal(0.0, cfg.workload_noise_std)) if rng is not None else 0.0
     CPU_LOAD_NOMINAL = 0.30
     CPU_LOAD_REVERT  = 0.05
 
@@ -386,6 +411,7 @@ class StateTransition:
         state: SubsystemState,
         rng: "np.random.Generator | None" = None,
         action_effect=None,
+        physics: "str | PhysicsConfig | None" = None,
     ) -> SubsystemState:
         """
         Advance state by one timestep.
@@ -402,6 +428,7 @@ class StateTransition:
         # ------------------------------------------------------------------
         # Phase 1: legacy causal chain (preserved for failure detection)
         # ------------------------------------------------------------------
+        cfg = resolve_physics(physics)
         new_battery = state.battery_level - cls.POWER_DRAW_RATE
 
         heat = cls.HEAT_GAIN * (1.0 - new_battery)
@@ -424,18 +451,18 @@ class StateTransition:
 
         # Compute new_cpu_load FIRST so THERMAL_THROTTLING immediately feeds
         # into the thermal equation (indirect cooling via reduced heat gen).
-        new_cpu_load    = update_cpu_load(state, load_shedding=load_shedding, rng=rng)
+        new_cpu_load    = update_cpu_load(state, load_shedding=load_shedding, rng=rng, cfg=cfg)
 
         # Thermal model: use effective cpu_load (post-shedding) for heat gen,
         # so THERMAL_THROTTLING reduces temperature in the SAME step it fires.
         effective_cpu_temp_state = SubsystemState(
             **{**state.as_dict(), "cpu_load": new_cpu_load}
         )
-        new_cpu_temp    = update_cpu_temperature(effective_cpu_temp_state, rng)
+        new_cpu_temp    = update_cpu_temperature(effective_cpu_temp_state, rng, cfg)
 
-        new_current     = update_current_draw(state, load_shedding=max(0.0, load_shedding))
-        new_battery_soc = update_battery_soc(state)
-        new_memory      = update_memory_integrity(state, memory_scrub=bool(memory_scrub))
+        new_current     = update_current_draw(state, load_shedding=max(0.0, load_shedding), cfg=cfg)
+        new_battery_soc = update_battery_soc(state, cfg)
+        new_memory      = update_memory_integrity(state, memory_scrub=bool(memory_scrub), cfg=cfg)
 
         # thermal_throttle: direct temperature suppression on top of indirect effect
         # (kept as a small direct nudge for THERMAL_THROTTLING when set)
@@ -467,7 +494,7 @@ class StateTransition:
             - cls.PWR_TEMP_COOLING
         )
 
-        # Flags reset to 0; titan_env sets them after StateTransition
+        # Flags reset to 0; stratos sets them after StateTransition
         return SubsystemState(
             battery_level=        new_battery,
             temperature=          new_temperature,

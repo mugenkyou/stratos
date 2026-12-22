@@ -12,12 +12,16 @@ Usage (YAML config):
     python training/train_ppo.py configs/ppo_medium.yaml
     python training/train_ppo.py configs/ppo_high.yaml --timesteps 50000
 
-YAML overrides CLI: if a config file is given, its values are used as defaults
-and any additional CLI flags override them.
+If a config file is given, its values are the defaults and CLI flags override them.
 
 Model output:
-    runs/models/{experiment_name}_seed{seed}.zip   (config mode)
-    runs/models/ppo_{profile}_seed{seed}.zip       (CLI mode)
+    runs/models/{experiment_name}_seed{seed}.zip            (config mode)
+    runs/models/ppo_{profile}_{reward}_seed{seed}.zip       (CLI mode)
+A .contract.json file next to it records the observation, action, reward and
+physics versions; load_ppo() needs it.
+
+Reproducibility: one seed fixes the network, the environment and the faults.
+Repeated CPU runs with the same package versions match; GPU runs may not.
 """
 
 from __future__ import annotations
@@ -33,9 +37,10 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 
-from stratos.environment import (
-    StratosGymEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
-)
+from stratos.contracts import ACTION_CONTRACT, CheckpointSpec
+from stratos.environment import FaultInjector, StratosGymEnv
+from stratos.environment.fault_injection import DEFAULT_PROFILE_SET, PROFILE_SETS, get_profile
+from stratos.environment.state_model import PHYSICS_PRESETS
 
 # ---------------------------------------------------------------------------
 # YAML config loader
@@ -82,8 +87,17 @@ parser.add_argument("--max-steps",  type=int, default=yaml_config.get("max_steps
 parser.add_argument("--save-path",  default=None,
                     help="Output path (no .zip). Defaults to auto-named path.")
 parser.add_argument("--reward-version", default=yaml_config.get("reward_version", "v2"),
-                    choices=["v1", "v2"],
-                    help="Reward function version: v2=multi-objective (default), v1=baseline")
+                    choices=["v1", "v2", "v3"],
+                    help="Reward function version")
+parser.add_argument("--physics", default=yaml_config.get("physics", "default_v1"),
+                    choices=list(PHYSICS_PRESETS), help="Memory physics preset")
+parser.add_argument("--profile-set", default=yaml_config.get("profile_set", DEFAULT_PROFILE_SET),
+                    choices=list(PROFILE_SETS), help="Version of the radiation profiles")
+parser.add_argument("--track", default=yaml_config.get("track", "telemetry"),
+                    choices=["telemetry", "privileged"],
+                    help="telemetry = public sensors; privileged adds the true fault flags")
+parser.add_argument("--holdout", action="store_true", default=yaml_config.get("holdout", False),
+                    help="Leave the held-out fault types out of training")
 
 # PPO hyperparameters (optimized for long-horizon survival)
 parser.add_argument("--lr",         type=float, default=ppo_cfg.get("learning_rate", 3e-4))
@@ -138,17 +152,14 @@ class EpisodeSummaryCallback(BaseCallback):
 # Environment
 # ---------------------------------------------------------------------------
 
-p = INTENSITY_PROFILES[args.profile]
-profile = RadiationProfile(
-    p_seu=p.p_seu, p_latchup=p.p_latchup, p_telemetry=p.p_telemetry,
-    seu_mag_range=p.seu_mag_range, latchup_drain_range=p.latchup_drain_range,
-    latchup_heat_range=p.latchup_heat_range,
-    telemetry_noise_max=p.telemetry_noise_max, seed=args.seed,
-)
 env = StratosGymEnv(
-    fault_injector=FaultInjector(profile),
+    fault_injector=FaultInjector(get_profile(args.profile, profile_set=args.profile_set)),
     max_steps=args.max_steps,
+    seed=args.seed,
     reward_version=args.reward_version,
+    training_mode=args.holdout,
+    track=args.track,
+    physics=args.physics,
 )
 
 # ---------------------------------------------------------------------------
@@ -173,6 +184,7 @@ model = PPO(
     policy_kwargs=policy_kwargs,
     verbose=1,
     seed=args.seed,
+    device="cpu",    # small MLPs train faster on the CPU than on a GPU
 )
 
 # ---------------------------------------------------------------------------
@@ -185,7 +197,8 @@ print(f"  STRATOS PPO Training")
 print(f"{'='*60}")
 if config_label:
     print(config_label)
-print(f"  Profile    : {args.profile}")
+print(f"  Profile    : {args.profile} ({args.profile_set}), physics {args.physics}")
+print(f"  Track      : {env.contract.track} ({env.contract.name})")
 print(f"  Reward ver : {args.reward_version}")
 print(f"  Timesteps  : {args.timesteps:,}")
 print(f"  Seed       : {args.seed}")
@@ -202,8 +215,19 @@ model.learn(
 )
 elapsed = time.time() - t0
 
-os.makedirs(os.path.dirname(args.save_path), exist_ok=True)
+args.save_path = args.save_path.removesuffix(".zip")
+os.makedirs(os.path.dirname(args.save_path) or ".", exist_ok=True)
 model.save(args.save_path)
+CheckpointSpec(
+    obs_contract=env.contract.name, track=env.contract.track, obs_dim=env.contract.dim,
+    action_contract=ACTION_CONTRACT, n_actions=int(env.action_space.n),
+    architecture=f"ppo-mlp-{args.net_arch}",
+    engine={"physics_preset": args.physics, "profile": args.profile,
+            "profile_set": args.profile_set, "max_steps": args.max_steps,
+            "holdout": args.holdout},
+    reward_version=args.reward_version,
+    extra={"timesteps": model.num_timesteps, "seed": args.seed, "seconds": round(elapsed, 1)},
+).save(args.save_path)
 
 print(f"\n{'='*60}")
 print(f"  Training complete in {elapsed:.1f}s")
