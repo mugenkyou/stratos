@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>STRATOS Lab</title>
+    <link rel="stylesheet" href="/src/lab/lab.css" />
+  </head>
+  <body>
+    <header>
+      <h1>STRATOS Lab</h1>
+      <nav aria-label="Pages">
+        <a href="/lab.html" aria-current="page">Experiments</a>
+        <a href="/index.html">Live 3D sandbox</a>
+        <a href="/analysis.html">Live analysis</a>
+      </nav>
+      <label class="open">Open a run <select id="runs"><option value="">New experiment</option></select></label>
+    </header>
+    <main>
+      <form id="form" aria-label="Experiment settings">
+        <fieldset>
+          <legend>1. Spacecraft</legend>
+          <label>Physics preset <select name="preset"></select></label>
+          <label>Starting battery <span class="unit">0.11 to 1, empty = nominal</span>
+            <input name="battery" type="number" min="0.11" max="1" step="0.01" /></label>
+          <label>Starting temperature <span class="unit">0 to 0.89, empty = nominal</span>
+            <input name="temperature" type="number" min="0" max="0.89" step="0.01" /></label>
+          <label>Steps per episode <input name="max_steps" type="number" min="1" value="300" required /></label>
+        </fieldset>
+        <fieldset>
+          <legend>2. Faults</legend>
+          <label>Start from <select name="track"><option value="">Custom scenario</option></select></label>
+          <div id="custom">
+            <label>Radiation <select name="radiation"></select></label>
+            <details>
+              <summary>Fault types drawn at random</summary>
+              <div id="faults" class="checks"></div>
+            </details>
+            <div id="injections" aria-label="Placed faults"></div>
+            <button type="button" id="add">Place a fault</button>
+          </div>
+          <label>Diagnosis noise <output id="noise-value">20%</output>
+            <input name="noise" type="range" min="0" max="0.4" step="0.05" value="0.2" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>3. Strategies</legend>
+          <label><span><span class="key a"></span> Strategy A</span> <select name="a"></select></label>
+          <label><span><span class="key b"></span> Strategy B</span> <select name="b"></select></label>
+          <div class="pair">
+            <label>First seed <input name="seed" type="number" min="0" value="0" required /></label>
+            <label>Episodes each <input name="count" type="number" min="1" value="10" required /></label>
+          </div>
+        </fieldset>
+        <button class="primary" type="submit">Run both</button>
+        <p id="form-error" class="error" role="alert"></p>
+      </form>
+      <section id="output" aria-live="off">
+        <div id="empty" class="empty">
+          <h2>Compare two strategies on the same faults</h2>
+          <p>Choose a spacecraft, a fault scenario and two strategies, then select <b>Run both</b>.
+             Both strategies meet the same starting state and the same faults.</p>
+        </div>
+        <div id="run" hidden>
+          <div class="runhead">
+            <div><h2 id="title"></h2><p id="subtitle"></p></div>
+            <div id="actions">
+              <button type="button" id="cancel">Cancel run</button>
+              <button type="button" id="share">Copy link</button>
+              <details class="menu"><summary>Export</summary><ul id="files"></ul></details>
+            </div>
+          </div>
+          <div id="progress"><progress id="bar"></progress><span id="count" role="status"></span></div>
+          <p id="run-error" class="error" role="alert"></p>
+          <div id="results"></div>
+          <div id="episode" hidden>
+            <div class="filters">
+              <label>Episode <select id="seed"></select></label>
+              <label class="inline"><input type="checkbox" id="truth" /> Show hidden truth</label>
+              <span class="legend"><span class="key a"></span><span id="name-a"></span>
+                <span class="key b"></span><span id="name-b"></span></span>
+            </div>
+            <div class="transport">
+              <button type="button" id="play" aria-pressed="false">Play</button>
+              <button type="button" id="back" aria-label="Previous step">&#8249;</button>
+              <button type="button" id="next" aria-label="Next step">&#8250;</button>
+              <input id="step" type="range" min="0" value="0" aria-label="Step" />
+              <output id="at"></output>
+            </div>
+            <div id="charts"></div>
+            <div id="inspector"></div>
+            <details><summary>All steps as a table</summary><div id="table" tabindex="0"></div></details>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/lab/lab.ts"></script>
+  </body>
+</html>

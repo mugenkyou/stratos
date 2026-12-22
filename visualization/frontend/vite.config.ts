@@ -12,11 +12,13 @@ export default defineConfig({
     },
   },
   build: {
+    target: "es2022",
     outDir: "../../stratos/server/static",    // served by stratos.server.dashboard
     emptyOutDir: true,
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
+        lab: resolve(__dirname, "lab.html"),
         analysis: resolve(__dirname, "analysis.html"),
         decision: resolve(__dirname, "decision.html"),
       },

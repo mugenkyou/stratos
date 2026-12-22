@@ -67,3 +67,9 @@ grpo_qwen3_final/
 .env
 local.env
 /stratos/server/static/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.coverage.*
+/site/
