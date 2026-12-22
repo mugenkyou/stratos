@@ -1,0 +1,67 @@
+site_name: STRATOS
+site_description: Simulator and benchmark for spacecraft fault recovery
+repo_url: https://github.com/mugenkyou/stratos
+theme:
+  name: material
+  font: false    # no requests to Google
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/weather-night, name: Dark}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/weather-sunny, name: Light}
+  features: [content.code.copy, navigation.sections, navigation.top]
+extra_css: [extra.css]
+strict: true
+hooks: [docs/hooks.py]
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options: {show_root_heading: true, show_source: false, heading_level: 3, members_order: source}
+exclude_docs: |
+  history/
+  hooks.py
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.highlight
+  - pymdownx.superfences
+nav:
+  - Getting started: index.md
+  - Installation: installation.md
+  - Tutorials: tutorials.md
+  - Simulator:
+      - Architecture: architecture.md
+      - Simulation dynamics: simulation.md
+      - Fault models: faults.md
+      - Observations and actions: contracts.md
+      - Diagnosis: diagnosis.md
+      - Reward functions: rewards.md
+      - Gymnasium and OpenEnv: environments.md
+  - Controllers:
+      - Overview: controllers.md
+      - PPO: ppo.md
+      - Causal modelling: causal.md
+      - Language models: llm.md
+  - Experiments:
+      - Experiment runner: runner.md
+      - Manifest reference: manifest.md
+      - Data schema: data.md
+      - Metrics: metrics.md
+      - STRATOS-Bench: benchmark.md
+      - Results: results.md
+      - STRATOS Lab: lab.md
+  - Extending:
+      - Plugins: plugins.md
+      - Command line: cli.md
+      - Python API: api.md
+  - Limitations: limitations.md
+  - Project:
+      - Security: security.md
+      - Decisions: project/decisions.md
+      - Requirements: project/requirements.md
+      - Engineering report: project/report.md
