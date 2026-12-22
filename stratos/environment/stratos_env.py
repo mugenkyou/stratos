@@ -229,6 +229,8 @@ class StratosEnv:
             fired = {e.fault_type for e in self._injector.events_at(self._step_count)}
         if fault_event is not None:
             fired.add(fault_event.fault_type)
+        # A custom fault raises the flag of the built-in fault it looks like.
+        fired |= {FaultType(f.looks_like) for f in fired if getattr(f, "looks_like", None)}
         seu_flag     = int(FaultType.SEU in fired)
         latchup_flag = int(FaultType.LATCH_UP in fired)
         thermal_inj  = int(FaultType.THERMAL_RUNAWAY in fired)
@@ -281,7 +283,7 @@ class StratosEnv:
             "failure_reason":  reason,
             "done":            done,
             "fault_event":     fault_event,
-            "fault_type":      fault_event.fault_type.name if fault_event else None,
+            "fault_type":      fault_event.fault_type.value if fault_event else None,
             "fault_subsystem": fault_event.subsystem if fault_event else None,
             "fault_severity_level": fault_event.severity_level if fault_event else 0,
             "action":          resolved_action.name,

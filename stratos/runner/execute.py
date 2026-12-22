@@ -17,6 +17,7 @@ import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -30,6 +31,7 @@ from stratos.contracts import ACTION_NAMES, OBS_V1, validate_action
 from stratos.controllers import Controller, make_controller
 from stratos.environment.diagnosis import FAULT_CLASSES
 from stratos.metrics import recovery_of, summarise
+from stratos.plugins import load_plugins
 from stratos.runner.manifest import ControllerSpec, Manifest
 from stratos.runner.scenario import build_env
 from stratos.store import LOGS, SCHEMA_VERSION, Run, StoreError, sha256, write_json
@@ -223,7 +225,7 @@ def _provenance() -> Dict[str, Any]:
             packages[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             pass
-    return {"git": _git(), "python": platform.python_version(), "packages": packages,
+    return {"git": _git(), "plugins": load_plugins(), "python": platform.python_version(), "packages": packages,
             "hardware": {"system": platform.system(), "machine": platform.machine(),
                          "processor": platform.processor(), "cpus": os.cpu_count()}}
 
@@ -277,7 +279,7 @@ def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path |
             _cache[f"{run_id}/{spec.id}"] = controller
     meta.update(status="running", fingerprint=manifest.fingerprint,
                 manifest=manifest.model_dump(mode="json"), controllers=controllers,
-                provenance=_provenance(), checksums={}, episodes=[])
+                physics=asdict(manifest.engine.resolved()), provenance=_provenance(), checksums={}, episodes=[])
     write_json(directory / "run.json", meta)
 
     wanted = [(i, s) for i in range(len(manifest.controllers)) for s in manifest.seed_list]

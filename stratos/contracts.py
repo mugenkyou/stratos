@@ -8,6 +8,7 @@ another: fields are never padded, reordered or reinterpreted.
 
 from __future__ import annotations
 
+import enum
 import json
 import operator
 from dataclasses import asdict, dataclass, field
@@ -43,6 +44,7 @@ ACTION_NAMES: tuple[str, ...] = (
 )
 
 COMMAND_TO_ACTION: dict[str, int] = {name: i for i, name in enumerate(ACTION_NAMES)}
+Action = enum.IntEnum("Action", {name.upper(): i for i, name in enumerate(ACTION_NAMES)})
 
 
 def validate_action(action: Any) -> int:

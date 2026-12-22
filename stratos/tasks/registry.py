@@ -29,8 +29,23 @@ _TASK_BUNDLES: Dict[str, TaskBundle] = {
 
 
 def available_task_names() -> Tuple[str, ...]:
-    """Return the supported task names in deterministic order."""
-    return tuple(("easy", "medium", "hard"))
+    """Short mission names: the three built-in ones, then registered ones."""
+    aliases = {b.task.name for b in _TASK_BUNDLES.values()}
+    return tuple(name for name in _TASK_BUNDLES if name not in aliases)
+
+
+def register_mission(name: str, task: BaseTask, grader: Callable) -> None:
+    """
+    Add a mission. grader(trajectory) returns a score from records
+    {"step", "state", "action"}. The score never replaces verified recovery.
+    """
+    key = name.strip().lower()
+    if key == task.name:
+        raise ValueError("the mission's short name and task.name must differ")
+    bundle = TaskBundle(task=task, grader=grader)
+    if _TASK_BUNDLES.get(key, bundle) != bundle:
+        raise ValueError(f"Mission {name!r} is already registered")
+    _TASK_BUNDLES[key] = bundle
 
 
 def resolve_task_bundle(name: str) -> TaskBundle:

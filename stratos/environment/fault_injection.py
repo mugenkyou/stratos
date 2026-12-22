@@ -45,6 +45,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
+from .custom_faults import CUSTOM_FAULTS, Fault
 from .state_model import SubsystemState, _clamp
 
 
@@ -382,6 +383,16 @@ STATE_FAULTS: Tuple[FaultType, ...] = (
 )
 
 
+def fault_named(name: str) -> "FaultType | Fault":
+    """A built-in or registered fault that can change the spacecraft's state."""
+    if name in CUSTOM_FAULTS:
+        return CUSTOM_FAULTS[name]
+    if name not in {f.value for f in STATE_FAULTS}:
+        choices = ", ".join([*(f.value for f in STATE_FAULTS), *CUSTOM_FAULTS])
+        raise ValueError(f"unknown fault {name!r}; choose from {choices}")
+    return FaultType(name)
+
+
 def fault_probabilities(p: RadiationProfile, state: SubsystemState) -> Dict[FaultType, float]:
     """Per-step probability of each fault type in the given state."""
     ri = p.radiation_intensity
@@ -432,7 +443,7 @@ class FaultSchedule:
     def __post_init__(self) -> None:
         seen = set()
         for e in self.events:
-            if e.fault_type not in STATE_FAULTS:
+            if e.fault_type == FaultType.TELEMETRY_CORRUPTION:
                 raise ValueError(f"{e.fault_type.value} cannot be scheduled")
             if e.step < 1 or not 1 <= e.severity <= 3:
                 raise ValueError(f"Invalid scheduled fault: {e}")
@@ -450,18 +461,28 @@ class FaultSchedule:
         severity_increment_prob: float = 0.15,
     ) -> "FaultSchedule":
         probs = fault_probabilities(profile, SCHEDULE_REFERENCE_STATE)
+        faults = list(faults)
         allowed = set(faults)
         rng = np.random.default_rng([seed, _SCHEDULE_STREAM])
         # Draw for every type, so leaving one out does not move the others.
         rolls = rng.random((max_steps, len(STATE_FAULTS)))
         bumps = rng.random((max_steps, len(STATE_FAULTS), 2)) < severity_increment_prob
         keys = rng.integers(0, 2**31 - 1, (max_steps, len(STATE_FAULTS)))
-        return cls(tuple(
+        events = [
             ScheduledFault(t + 1, f, 1 + int(bumps[t, i].sum()), int(keys[t, i]))
             for t in range(max_steps)
             for i, f in enumerate(STATE_FAULTS)
             if f in allowed and rolls[t, i] < probs[f]
-        ))
+        ]
+        for f in faults:
+            if isinstance(f, Fault):    # its own stream, so the built-in faults stay the same
+                own = np.random.default_rng([seed, _SCHEDULE_STREAM, f.stream])
+                p = float(f.probability(SCHEDULE_REFERENCE_STATE, profile))
+                steps = np.flatnonzero(own.random(max_steps) < p)
+                levels = 1 + (own.random((max_steps, 2)) < severity_increment_prob).sum(axis=1)
+                own_keys = own.integers(0, 2**31 - 1, max_steps)
+                events += [ScheduledFault(int(t) + 1, f, int(levels[t]), int(own_keys[t])) for t in steps]
+        return cls(tuple(sorted(events, key=lambda e: e.step)))
 
     def at(self, step: int) -> Dict[FaultType, ScheduledFault]:
         return {e.fault_type: e for e in self.events if e.step == step}
@@ -472,7 +493,7 @@ class FaultSchedule:
     @classmethod
     def from_records(cls, records: Iterable[dict]) -> "FaultSchedule":
         return cls(tuple(
-            ScheduledFault(int(r["step"]), FaultType(r["fault_type"]),
+            ScheduledFault(int(r["step"]), fault_named(r["fault_type"]),
                            int(r.get("severity", 1)), int(r.get("key", 0)))
             for r in records
         ))
@@ -509,6 +530,8 @@ class FaultInjector:
         Types suppressed in training mode. None uses TRAINING_HOLDOUT_FAULTS.
     schedule : FaultSchedule | None
         Fixed fault events. None samples faults from the state as it evolves.
+    custom_faults : iterable of Fault
+        Registered faults that may fire in addition to the built-in ones.
     """
 
     def __init__(
@@ -518,7 +541,9 @@ class FaultInjector:
         holdout_faults: Optional[set[FaultType]] = None,
         severity_increment_prob: float = 0.15,
         schedule: Optional[FaultSchedule] = None,
+        custom_faults: Iterable[Fault] = (),
     ) -> None:
+        self._custom = tuple(custom_faults)
         self._profile = profile
         self._seed: Optional[int] = None
         self.schedule = schedule
@@ -605,6 +630,24 @@ class FaultInjector:
             if primary_event is None:
                 primary_event = event
 
+        for fault in self._custom:
+            if scheduled is not None:
+                fires = fault in scheduled
+                severity = scheduled[fault].severity if fires else 1
+                rng = np.random.default_rng(scheduled[fault].key) if fires else self._rng
+            else:
+                fires = self._rng.random() < fault.probability(state, self._profile)
+                severity = 1 + int((self._rng.random(2) < self._severity_increment_prob).sum())
+                rng = self._rng
+            if not fires:
+                continue
+            event = FaultEvent(fault, step, fault.subsystem, fault.fire(new_state, severity, rng), severity)
+            if fault.looks_like:
+                shown = FaultType(fault.looks_like)
+                self._active_fault_severity[shown] = max(severity, self._active_fault_severity.get(shown, 1))
+            self._fault_log.append(event)
+            primary_event = primary_event or event
+
         return new_state, primary_event
 
     def get_telemetry_noise(self, step: int) -> Optional[Dict[str, float]]:
@@ -670,7 +713,7 @@ class FaultInjector:
 
     def events_at(self, step: int) -> List[FaultEvent]:
         """Every state fault that fired at a step, not only the primary one."""
-        return [e for e in self._fault_log if e.step == step and e.fault_type in STATE_FAULTS]
+        return [e for e in self._fault_log if e.step == step and e.fault_type != FaultType.TELEMETRY_CORRUPTION]
 
     @property
     def profile(self) -> RadiationProfile:

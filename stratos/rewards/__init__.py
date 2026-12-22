@@ -20,6 +20,20 @@ REWARDS = {
 }
 
 
+def register_reward(version: str):
+    """
+    Add a reward: ``f(obs, action, terminated) -> (total, components)``. obs
+    holds the true state by name. Component names start with "reward_" and the
+    components must sum to the total.
+    """
+    def decorator(f):
+        if version != version.lower() or REWARDS.get(version, f) is not f:
+            raise ValueError(f"Reward {version!r} is already registered or not lower case")
+        REWARDS[version] = f
+        return f
+    return decorator
+
+
 def resolve_version(version: str) -> str:
     key = str(version).lower()
     if key not in REWARDS:
@@ -32,4 +46,4 @@ def compute(version: str, obs: dict, action: int, terminated: bool) -> Tuple[flo
     return REWARDS[resolve_version(version)](obs, action, terminated)
 
 
-__all__ = ["REWARDS", "compute", "compute_reward", "resolve_version", "SURVIVAL_BONUS", "FAILURE_PENALTY"]
+__all__ = ["REWARDS", "compute", "compute_reward", "register_reward", "resolve_version", "SURVIVAL_BONUS", "FAILURE_PENALTY"]

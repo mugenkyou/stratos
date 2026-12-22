@@ -11,13 +11,6 @@ from typing import Any, Dict, List, Optional
 from stratos import __version__
 
 
-def _spec(text: str):
-    """[ID=]NAME[:PATH]"""
-    from stratos.runner import ControllerSpec
-    head, sep, rest = text.partition("=")
-    return ControllerSpec(spec=rest, id=head) if sep else ControllerSpec(spec=text)
-
-
 def _progress(done: int, total: int, episode: Dict[str, Any]) -> None:
     note = "" if episode["status"] == "completed" else f"  {episode['status']}: {episode['error'] or ''}"
     end = "\n" if note or not sys.stderr.isatty() and done == total else "\r"
@@ -26,10 +19,9 @@ def _progress(done: int, total: int, episode: Dict[str, Any]) -> None:
 
 
 def _report(stored) -> None:
-    from stratos.bench import markdown
-    results = json.loads((stored.path / "results.json").read_text(encoding="utf-8"))
-    print(markdown(results["controllers"], stored.meta["controllers"]))
-    print(f"{results['status']}: {stored.path}")
+    from stratos.api import table
+    print(table(stored))
+    print(f"{stored.meta['status']}: {stored.path}")
 
 
 def _run(args) -> int:
@@ -43,22 +35,16 @@ def _run(args) -> int:
 
 
 def _compare(args) -> int:
-    from stratos.runner import Manifest, run
-    specs = [_spec(c) for c in args.controllers]
-    if all(s.id != "no_action" for s in specs):
-        specs.insert(0, _spec("no_action"))
-    manifest = Manifest(
-        name="compare", controllers=specs, reference="no_action",
-        engine={"preset": args.preset, "max_steps": args.max_steps},
-        scenario={"radiation": args.radiation}, seeds={"start": args.seed, "count": args.episodes},
-        runtime={"workers": args.workers or 1})
-    _report(run(manifest, args.out, progress=_progress))
+    from stratos.api import compare
+    _report(compare(args.controllers, args.radiation, args.episodes, args.seed, args.max_steps,
+                    args.preset, args.workers or 1, args.out, _progress))
     return 0
 
 
 def _bench(args) -> int:
+    from stratos.api import parse_controller
     from stratos.bench import markdown, run_suite
-    summary = run_suite(args.suite, [_spec(c) for c in args.controllers], args.out,
+    summary = run_suite(args.suite, [parse_controller(c) for c in args.controllers], args.out,
                         workers=args.workers or 1, episodes=args.episodes, progress=_progress)
     print(markdown(summary["pooled"], summary["controllers"]))
     if not summary["complete"]:
@@ -83,8 +69,20 @@ def _export(args) -> int:
 
 def _controllers(args) -> int:
     from stratos.controllers import available_controllers
+    from stratos.plugins import load_plugins
+    load_plugins()
     print("\n".join(available_controllers()))
     return 0
+
+
+def _plugins(args) -> int:
+    from stratos.plugins import load_plugins
+    found = load_plugins()
+    for name, entry in found.items():
+        print(f"{name}  {entry['version']}  {entry['status']}" + (f": {entry['error']}" if entry["error"] else ""))
+    if not found:
+        print("no plugins installed")
+    return int(any(e["status"] == "failed" for e in found.values()))
 
 
 def _serve(args) -> int:
@@ -101,6 +99,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     def add(name, handler, help):
         p = commands.add_parser(name, help=help)
         p.set_defaults(handler=handler)
+        p.add_argument("--plugin", action="append", default=[], metavar="FILE",
+                       help="Python file with @register_* extensions; it runs with your permissions")
         return p
 
     p = add("run", _run, "run a manifest file")
@@ -135,6 +135,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--audit", action="store_true", help="include the hidden truth")
 
     add("controllers", _controllers, "list controllers")
+    add("plugins", _plugins, "list installed plugins and whether they loaded")
     p = add("serve", _serve, "start the dashboard; see `stratos serve -- --help`")
     p.add_argument("rest", nargs=argparse.REMAINDER)
 
@@ -145,6 +146,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from stratos.contracts import ContractError
     from stratos.store import StoreError
     try:
+        for path in args.plugin:
+            from stratos.plugins import add_plugin_file
+            add_plugin_file(path)
         return args.handler(args)
     except (ValueError, OSError, ContractError, StoreError) as exc:
         print(f"stratos: {exc}", file=sys.stderr)

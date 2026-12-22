@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 import numpy as np
 
 from stratos.contracts import COMMAND_TO_ACTION
+from stratos.environment.custom_faults import CUSTOM_FAULTS
 
 STABLE_STEPS = 5
 
@@ -53,7 +54,8 @@ def recovery_of(fault: str, step: int, truth: Mapping[str, np.ndarray],
     step t (t = 0 is the reset state); the fault fired during ``step``.
     """
     ok, impact = None, 0.0
-    for variable, direction, limit, tolerance in RECOVERY_RULES[fault]:
+    rules = RECOVERY_RULES.get(fault) or CUSTOM_FAULTS[fault].recovery
+    for variable, direction, limit, tolerance in rules:
         values = np.asarray(truth[variable], dtype=float)
         before, after = values[step - 1], values[step:]
         if direction > 0:

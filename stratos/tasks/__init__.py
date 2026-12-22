@@ -7,6 +7,7 @@ from stratos.tasks.registry import (
     get_grader,
     get_task,
     list_registered_tasks,
+    register_mission,
     resolve_task_bundle,
 )
 
@@ -20,6 +21,7 @@ __all__ = [
     "get_grader",
     "get_task",
     "list_registered_tasks",
+    "register_mission",
     "resolve_task_bundle",
 ]
 

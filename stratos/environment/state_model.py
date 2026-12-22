@@ -22,7 +22,7 @@ Observation schema (13D, in order):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, Optional, Tuple
 
 import numpy as np
@@ -123,6 +123,15 @@ PHYSICS_PRESETS: Dict[str, PhysicsConfig] = {
     "default_v1": PhysicsConfig(name="default_v1", eta_memory_damage=0.01, mu_memory_repair=0.50),
 }
 DEFAULT_PRESET = "default_v1"
+
+
+def register_preset(name: str, inherits: str = "default_v1", **coefficients: float) -> PhysicsConfig:
+    """Add a named preset: another preset with some coefficients replaced."""
+    preset = replace(resolve_physics(inherits), name=name, **coefficients)
+    if PHYSICS_PRESETS.get(name, preset) != preset:
+        raise ValueError(f"Physics preset {name!r} is already registered with other values")
+    PHYSICS_PRESETS[name] = preset
+    return preset
 
 
 def resolve_physics(physics: "str | PhysicsConfig | None") -> PhysicsConfig:

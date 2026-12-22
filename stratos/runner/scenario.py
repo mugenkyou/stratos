@@ -6,9 +6,10 @@ from dataclasses import replace
 
 import numpy as np
 
+from stratos.environment.custom_faults import CUSTOM_FAULTS
 from stratos.environment.fault_injection import (
     SCENARIO_STREAM, FaultInjector, FaultSchedule, FaultType, RadiationProfile,
-    ScheduledFault, get_profile,
+    ScheduledFault, fault_named, get_profile,
 )
 from stratos.environment.gym_env import StratosGymEnv
 from stratos.environment.state_model import SubsystemState
@@ -22,7 +23,7 @@ def _concurrent_faults(manifest: Manifest, rng: np.random.Generator) -> list[Sch
     horizon = manifest.engine.max_steps
     onset = int(rng.integers(1, max(2, horizon // 4)))
     return [
-        ScheduledFault(min(onset + int(rng.integers(10)), horizon), FaultType(str(name)),
+        ScheduledFault(min(onset + int(rng.integers(10)), horizon), fault_named(str(name)),
                        int(rng.integers(1, 4)), int(rng.integers(2**31 - 1)))
         for name in chosen
     ]
@@ -52,10 +53,10 @@ def _initial_state(manifest: Manifest, rng: np.random.Generator) -> SubsystemSta
     return replace(state, **changes)
 
 
-def build_env(manifest: Manifest, seed: int) -> StratosGymEnv:
+def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> StratosGymEnv:
     """The episode's environment. It depends on the manifest and seed only."""
     scenario, engine = manifest.scenario, manifest.engine
-    options = dict(reward_version=manifest.reward, physics=engine.preset,
+    options = dict(reward_version=manifest.reward, physics=engine.resolved(), track=track,
                    diagnosis_noise=scenario.diagnosis_noise)
     if scenario.mission:
         from stratos.tasks import get_task
@@ -85,15 +86,17 @@ def build_env(manifest: Manifest, seed: int) -> StratosGymEnv:
             events = _concurrent_faults(manifest, rng)
         else:
             events = list(FaultSchedule.generate(
-                profile, seed, engine.max_steps, [FaultType(f) for f in scenario.fault_types]).events)
+                profile, seed, engine.max_steps, [fault_named(f) for f in scenario.fault_types]).events)
         placed = {(i.step, i.fault) for i in scenario.injections}
         events = [e for e in events if (e.step, e.fault_type.value) not in placed]
-        events += [ScheduledFault(i.step, FaultType(i.fault), i.severity, int(rng.integers(2**31 - 1)))
+        events += [ScheduledFault(i.step, fault_named(i.fault), i.severity, int(rng.integers(2**31 - 1)))
                    for i in scenario.injections]
         schedule = FaultSchedule(tuple(sorted(events, key=lambda e: (e.step, e.fault_type.value))))
     left_out = {f for f in FaultType if f.value not in scenario.fault_types} - {FaultType.TELEMETRY_CORRUPTION}
+    used = dict.fromkeys([*scenario.fault_types, *(i.fault for i in scenario.injections)])
     return StratosGymEnv(
-        fault_injector=FaultInjector(profile, schedule=schedule, holdout_faults=left_out,
-                                     training_mode=bool(left_out)),
+        fault_injector=FaultInjector(
+            profile, schedule=schedule, holdout_faults=left_out, training_mode=bool(left_out),
+            custom_faults=[CUSTOM_FAULTS[f] for f in used if f in CUSTOM_FAULTS]),
         initial_state=_initial_state(manifest, rng), max_steps=engine.max_steps, seed=seed, **options,
     )
