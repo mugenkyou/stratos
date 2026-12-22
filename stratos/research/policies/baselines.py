@@ -125,13 +125,11 @@ def telemetry_heuristic_policy(obs: np.ndarray) -> int:
     normal load noise it can end a healthy mission. This policy only acts on a
     reading that is out of range, and uses the cheapest action for it.
     """
-    voltage, current, _, cpu_temperature, _, memory, _ = (float(v) for v in obs[:7])
+    _, current, _, cpu_temperature, _, memory, _ = (float(v) for v in obs[:7])
     if cpu_temperature > 0.80:
         return int(ActionType.THERMAL_THROTTLING)
     if memory < 0.80:
         return int(ActionType.MEMORY_SCRUB)
-    if voltage < 0.50:
-        return int(ActionType.POWER_CYCLE)
     if cpu_temperature > 0.70 or current > 0.70:
         return int(ActionType.LOAD_SHEDDING)
     return int(ActionType.NO_ACTION)

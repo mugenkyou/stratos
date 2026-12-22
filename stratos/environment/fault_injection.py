@@ -62,7 +62,8 @@ class FaultType(enum.Enum):
 
 
 # Independent random streams derived from one episode seed.
-PHYSICS_STREAM, FAULT_STREAM, SENSOR_STREAM, DIAGNOSIS_STREAM, _NOISE_STREAM, _SCHEDULE_STREAM = range(6)
+(PHYSICS_STREAM, FAULT_STREAM, SENSOR_STREAM, DIAGNOSIS_STREAM, _NOISE_STREAM,
+ _SCHEDULE_STREAM, SCENARIO_STREAM) = range(7)
 
 
 TRAINING_HOLDOUT_FAULTS = frozenset(
@@ -205,6 +206,13 @@ class RadiationProfile:
     power_fault_battery_drain:  float = 0.03   # battery_soc drain
 
     seed: Optional[int] = None
+
+    @classmethod
+    def quiet(cls) -> "RadiationProfile":
+        """No random faults. Placed and scheduled faults keep their default size."""
+        rates = {f.name: 0.0 for f in fields(cls)
+                 if f.name.startswith(("p_", "base_")) or f.name == "radiation_intensity"}
+        return cls(**rates)
 
 
 # ---------------------------------------------------------------------------
