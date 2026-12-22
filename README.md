@@ -263,7 +263,51 @@ The `radiation-grid-v1` suite has 4 radiation profiles x 2 physics presets x 30 
 
 ### Results
 
-<!-- results -->
+Mean over 240 episodes with a 95% interval. Run from commit `f5995b5`; every number is in
+[benchmarks/results/radiation-grid-v1.json](benchmarks/results/radiation-grid-v1.json).
+
+**Telemetry track**
+
+| Controller | Recovery | Recovery vs no_action | Survival | Min battery | Unsafe actions |
+|---|---|---|---|---|---|
+| heuristic | 0.375 [0.333, 0.418] | +0.090 [+0.073, +0.109] | 1.000 [1.000, 1.000] | 0.456 [0.451, 0.461] | 0.0000 [0.0000, 0.0000] |
+| no_action | 0.285 [0.236, 0.332] | reference | 1.000 [1.000, 1.000] | 0.466 [0.461, 0.471] | 0.0000 [0.0000, 0.0000] |
+| heuristic_v1 | 0.179 [0.138, 0.223] | -0.106 [-0.151, -0.066] | 0.212 [0.087, 0.350] | 0.435 [0.409, 0.464] | 0.0049 [0.0038, 0.0063] |
+| causal_sensor | 0.171 [0.133, 0.210] | -0.114 [-0.134, -0.095] | 0.242 [0.179, 0.308] | 0.574 [0.556, 0.592] | 0.0034 [0.0030, 0.0037] |
+| ppo_s11 | 0.160 [0.122, 0.202] | -0.124 [-0.165, -0.086] | 0.000 [0.000, 0.000] | 0.217 [0.215, 0.218] | 0.0000 [0.0000, 0.0000] |
+| ppo_s12 | 0.076 [0.052, 0.103] | -0.208 [-0.252, -0.166] | 0.000 [0.000, 0.000] | 0.214 [0.212, 0.216] | 0.0000 [0.0000, 0.0000] |
+| ppo_s13 | 0.045 [0.027, 0.067] | -0.239 [-0.284, -0.195] | 0.000 [0.000, 0.000] | 0.210 [0.206, 0.212] | 0.0000 [0.0000, 0.0000] |
+| random | 0.015 [0.005, 0.028] | -0.269 [-0.315, -0.224] | 0.000 [0.000, 0.000] | 0.441 [0.379, 0.501] | 0.2668 [0.2318, 0.3067] |
+
+**Privileged track**
+
+| Controller | Recovery | Recovery vs no_action | Survival | Min battery | Unsafe actions |
+|---|---|---|---|---|---|
+| rule_privileged | 0.354 [0.315, 0.395] | +0.059 [+0.002, +0.118] | 0.138 [0.083, 0.196] | 0.118 [0.105, 0.132] | 0.0024 [0.0018, 0.0031] |
+| causal_v2 | 0.294 [0.242, 0.350] | +0.015 [-0.033, +0.064] | 0.517 [0.475, 0.567] | 0.232 [0.215, 0.249] | 0.0005 [0.0003, 0.0006] |
+| causal_historical | 0.274 [0.225, 0.323] | -0.011 [-0.022, -0.000] | 0.738 [0.713, 0.762] | 0.287 [0.273, 0.300] | 0.0000 [0.0000, 0.0000] |
+| ppo_historical | 0.261 [0.210, 0.313] | -0.023 [-0.036, -0.011] | 0.821 [0.787, 0.850] | 0.369 [0.357, 0.380] | 0.0000 [0.0000, 0.0000] |
+
+`ppo_s11` to `ppo_s13` are three training seeds of the same recipe (500,000 steps, `high`
+radiation). `causal_sensor` and `causal_v2` were trained with this version. The `_historical`
+controllers are the original STRATOS checkpoints.
+
+What the numbers say:
+
+- `heuristic` is the only telemetry controller that beats taking no action. It scrubs memory
+  when memory drops and otherwise waits.
+- **The new PPO policies are worse than doing nothing.** They lose the spacecraft in every
+  episode. The recipe needs work before PPO is a useful baseline here.
+- Every action except `diagnose` uses charge from `battery_level`, which has no sensor and never recharges.
+  Below about 47% the hidden temperature starts to climb, and the mission is lost. Controllers
+  that act often fail this way without any warning in their telemetry.
+- `causal_v2` cannot be told apart from `no_action` on recovery (the interval includes 0).
+  `rule_privileged` recovers slightly more faults but usually loses the spacecraft.
+- Most faults in `no_action` episodes either do no lasting damage or fade, so always compare
+  against it.
+
+Not run: the Qwen3 agent. Its weights are private and were not available for this benchmark.
+Decision times were measured with 8 episodes running in parallel.
 
 ## Dashboard
 
