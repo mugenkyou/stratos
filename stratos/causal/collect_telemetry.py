@@ -80,7 +80,7 @@ def collect(
         def view(obs):
             return estimator.update(obs) if estimator else obs
 
-        def reset():
+        def reset(env=env):
             if estimator:
                 estimator.reset()
             return view(env.reset()[0])

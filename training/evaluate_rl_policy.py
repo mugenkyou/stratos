@@ -34,13 +34,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import numpy as np
 
+from stratos.controllers import make_controller
 from stratos.environment import (
-    StratosGymEnv, FaultInjector,
+    FaultInjector,
+    StratosGymEnv,
 )
 from stratos.environment.fault_injection import get_profile
-from stratos.controllers import make_controller
 from stratos.research.experiments import ExperimentRunner
-from stratos.research.policies import no_action_policy, heuristic_policy, make_random_policy
+from stratos.research.policies import heuristic_policy, make_random_policy, no_action_policy
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -109,7 +110,7 @@ policies = {
 # ---------------------------------------------------------------------------
 
 print(f"\n{'='*60}")
-print(f"  STRATOS RL Benchmarking — Phase 5.2")
+print("  STRATOS RL Benchmarking — Phase 5.2")
 print(f"{'='*60}")
 print(f"  Model      : {model_file}")
 print(f"  Profile    : {args.radiation_profile}")

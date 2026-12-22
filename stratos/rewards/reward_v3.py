@@ -12,8 +12,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple, Union
 
-from stratos.environment.actions import ActionType, ACTION_COSTS
-
+from stratos.environment.actions import ACTION_COSTS, ActionType
 
 W1_UPTIME: float = 1.5
 W2_FAULT_SEVERITY: float = 1.0

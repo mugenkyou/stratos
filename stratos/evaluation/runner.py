@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from typing import Callable, Dict, Optional
 
 from stratos.contracts import ACTION_NAMES, COMMAND_TO_ACTION
-from stratos.interface.llm_interface import parse_action, render_observation
 from stratos.evaluation.scoring import score_trajectory
 from stratos.evaluation.trajectory import EvaluationTrajectory
-from stratos.tasks.registry import resolve_task_bundle, list_registered_tasks
+from stratos.interface.llm_interface import parse_action, render_observation
+from stratos.tasks.registry import list_registered_tasks, resolve_task_bundle
 
 
 def safe_score(score: float) -> float:

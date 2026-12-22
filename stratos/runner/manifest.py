@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -18,9 +19,13 @@ from stratos import __version__
 from stratos.contracts import ACTION_CONTRACT, OBS_V1
 from stratos.environment.diagnosis import DEFAULT_DIAGNOSIS_NOISE
 from stratos.environment.fault_injection import (
-    DEFAULT_PROFILE_SET, PROFILE_SETS, STATE_FAULTS, FaultType,
+    DEFAULT_PROFILE_SET,
+    PROFILE_SETS,
+    STATE_FAULTS,
+    FaultType,
+    fault_named,
 )
-from stratos.environment.state_model import resolve_physics
+from stratos.environment.state_model import PhysicsConfig, resolve_physics
 from stratos.rewards import resolve_version
 
 CONTRACT = f"{OBS_V1.name}/{ACTION_CONTRACT}"
@@ -34,14 +39,14 @@ class _Model(BaseModel):
 
 
 def _fault(name: str) -> str:
-    allowed = [f.value for f in STATE_FAULTS]
-    if name not in allowed:
-        raise ValueError(f"unknown fault {name!r}; choose from {', '.join(allowed)}")
-    return name
+    return fault_named(name).value
 
 
 class Engine(_Model):
+    """physics replaces single coefficients of the preset, e.g. {solar_charge: 0.1}."""
+
     preset: str = "default_v1"
+    physics: Dict[str, float] = Field(default_factory=dict)
     max_steps: int = Field(1000, ge=1, le=MAX_EPISODE_STEPS)
     profile_set: str = DEFAULT_PROFILE_SET
 
@@ -56,6 +61,19 @@ class Engine(_Model):
         if v not in PROFILE_SETS:
             raise ValueError(f"unknown profile set {v!r}; choose from {', '.join(PROFILE_SETS)}")
         return v
+
+    @model_validator(mode="after")
+    def _physics(self):
+        known = {f.name for f in fields(PhysicsConfig)} - {"name"}
+        if self.physics.keys() - known:
+            raise ValueError(f"unknown physics coefficients {sorted(self.physics.keys() - known)}; "
+                             f"choose from {', '.join(sorted(known))}")
+        self.resolved()
+        return self
+
+    def resolved(self) -> PhysicsConfig:
+        preset = resolve_physics(self.preset)
+        return replace(preset, name=f"{preset.name}+custom", **self.physics) if self.physics else preset
 
 
 class Injection(_Model):
@@ -91,7 +109,7 @@ class Scenario(_Model):
     """
 
     track: str = "custom"
-    mission: Optional[Literal["easy", "medium", "hard"]] = None
+    mission: Optional[str] = None
     radiation: Union[str, Tuple[float, float]] = "medium"
     schedule: Literal["external", "state_dependent"] = "external"
     concurrent: Optional[Tuple[int, int]] = None
@@ -100,6 +118,15 @@ class Scenario(_Model):
     initial: Initial = Field(default_factory=Initial)
     random_start: bool = False
     diagnosis_noise: float = Field(DEFAULT_DIAGNOSIS_NOISE, ge=0.0, le=1.0)
+    diagnosis_model: Literal["damage_v2", "flags_v1"] = "damage_v2"    # see stratos.environment.diagnosis
+
+    @field_validator("mission")
+    @classmethod
+    def _mission(cls, v):
+        from stratos.tasks import available_task_names
+        if v is not None and v not in available_task_names():
+            raise ValueError(f"unknown mission {v!r}; choose from {', '.join(available_task_names())}")
+        return v
 
     @field_validator("fault_types")
     @classmethod
@@ -229,6 +256,12 @@ class Manifest(_Model):
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
     @classmethod
+    def of_run(cls, meta: Dict[str, Any]) -> "Manifest":
+        """The manifest in a run.json. Runs older than diagnosis_model used flags_v1."""
+        stored = meta["manifest"]
+        return cls(**{**stored, "scenario": {"diagnosis_model": "flags_v1", **stored["scenario"]}})
+
+    @classmethod
     def load(cls, path: "str | Path") -> "Manifest":
         text = Path(path).read_text(encoding="utf-8")
         if str(path).endswith(".json"):
@@ -241,7 +274,7 @@ class Manifest(_Model):
         return cls(**data)
 
 
-DEFAULT_METRICS = (
+DEFAULT_METRICS: Tuple[str, ...] = (
     "recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
     "diagnoses", "unnecessary_diagnoses", "decision_latency_ms", "total_reward",
 )

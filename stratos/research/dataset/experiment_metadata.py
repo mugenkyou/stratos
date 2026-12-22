@@ -20,13 +20,12 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from stratos import __version__
 from stratos.contracts import ACTION_NAMES
-
 
 STRATOS_VERSION: str = __version__
 

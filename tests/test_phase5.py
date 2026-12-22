@@ -12,24 +12,21 @@ Validates:
   7. TrajectoryLogger columns include all 13 obs_* keys
 """
 
-import collections
 
 import numpy as np
 import pytest
 
 from stratos.environment import (
-    StratosGymEnv,
-    StratosEnv,
-    FaultInjector,
     INTENSITY_PROFILES,
+    FaultInjector,
     RadiationProfile,
-    SubsystemState,
     StateBounds,
+    StratosEnv,
+    StratosGymEnv,
+    SubsystemState,
 )
-from stratos.environment.stratos_env import OBS_KEYS, OBS_DIM
-from stratos.environment.fault_injection import FaultType
+from stratos.environment.stratos_env import OBS_DIM, OBS_KEYS
 from stratos.research.dataset.trajectory_logger import TrajectoryLogger
-
 
 # ---------------------------------------------------------------------------
 # Helpers

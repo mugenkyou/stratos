@@ -15,15 +15,13 @@ Validates:
 import pytest
 
 from stratos.environment import (
+    INTENSITY_PROFILES,
+    FaultInjector,
+    RadiationProfile,
+    StateBounds,
     StratosEnv,
     SubsystemState,
-    StateBounds,
-    FaultInjector,
-    FaultType,
-    RadiationProfile,
-    INTENSITY_PROFILES,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

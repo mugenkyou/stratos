@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from stratos.environment.fault_injection import FaultInjector, INTENSITY_PROFILES
+from stratos.environment.fault_injection import INTENSITY_PROFILES, FaultInjector
 from stratos.tasks.base_task import BaseTask, StateDict, Trajectory
 
 

@@ -13,19 +13,20 @@ Validates:
 """
 
 import pytest
-import numpy as np
 
-from stratos.environment.actions import ActionType, ActionProcessor
-from stratos.environment.state_model import (
-    SubsystemState, StateTransition,
-    VOLTAGE_NOMINAL_RESET, POWER_CYCLE_BATTERY_COST,
-    clamp,
-)
 from stratos.environment import (
-    StratosEnv, FaultInjector, INTENSITY_PROFILES, RadiationProfile,
+    INTENSITY_PROFILES,
+    FaultInjector,
+    RadiationProfile,
+    StratosEnv,
 )
+from stratos.environment.actions import ActionProcessor, ActionType
 from stratos.environment.gym_env import StratosGymEnv
-
+from stratos.environment.state_model import (
+    VOLTAGE_NOMINAL_RESET,
+    StateTransition,
+    SubsystemState,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers

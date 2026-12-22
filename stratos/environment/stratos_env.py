@@ -15,23 +15,28 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .state_model import (
-    PhysicsConfig,
-    SubsystemState,
-    StateBounds,
-    StateTransition,
-    check_failure,
-    _clamp,
-    OBS_KEYS,
-    OBS_DIM,
-    resolve_physics,
-)
 from ..contracts import validate_action
+from .actions import ActionEffect, ActionProcessor, ActionType
+from .custom_faults import STABLE_STEPS, Fault, in_range, recovery_rules
 from .diagnosis import DEFAULT_DIAGNOSIS_NOISE, build_report
 from .fault_injection import (
-    DIAGNOSIS_STREAM, PHYSICS_STREAM, FaultInjector, FaultEvent, FaultType,
+    DIAGNOSIS_STREAM,
+    PHYSICS_STREAM,
+    FaultEvent,
+    FaultInjector,
+    FaultType,
 )
-from .actions import ActionType, ActionProcessor, ActionEffect
+from .state_model import (
+    OBS_DIM,
+    OBS_KEYS,
+    PhysicsConfig,
+    StateBounds,
+    StateTransition,
+    SubsystemState,
+    _clamp,
+    check_failure,
+    resolve_physics,
+)
 
 __all__ = ["StratosEnv", "OBS_KEYS", "OBS_DIM"]
 
@@ -82,6 +87,8 @@ class StratosEnv:
             raise ValueError(f"diagnosis_noise must be in [0, 1], got {diagnosis_noise}")
         self.physics: PhysicsConfig = resolve_physics(physics)
         self.diagnosis_noise = float(diagnosis_noise)
+        self.diagnosis_model = "damage_v2"    # see stratos.environment.diagnosis
+        self._open_faults: List[list] = []    # [event, state before it, steps in range]
         self._initial_state: SubsystemState = initial_state or SubsystemState()
         self._sbounds: StateBounds = bounds or StateBounds()
         self._max_steps: int = max_steps
@@ -137,6 +144,7 @@ class StratosEnv:
         self._min_battery_soc  = self._initial_state.battery_soc
 
         self.last_diagnosis = None
+        self._open_faults = []
         base = [] if self._seed is None else [self._seed]
         self._rng = np.random.default_rng(base + [PHYSICS_STREAM] if base else None)
         self._diagnosis_rng = np.random.default_rng(base + [DIAGNOSIS_STREAM] if base else None)
@@ -193,6 +201,8 @@ class StratosEnv:
                 self._state, self._step_count
             )
 
+        self._open_faults += [[e, self._state, 0] for e in self.events_at(self._step_count)]
+
         # Update fault circular buffer
         self._fault_buffer.append(fault_event)
 
@@ -208,6 +218,7 @@ class StratosEnv:
                 temperature_before,
                 self.diagnosis_noise,
                 self._diagnosis_rng,
+                self._visible_damage(working_state) if self.diagnosis_model == "damage_v2" else {},
             )
             action_effect.diagnostic_severity = self.last_diagnosis["truth"]["severity"]
 
@@ -222,6 +233,10 @@ class StratosEnv:
             physics=self.physics,
         )
 
+        for fault in self._open_faults:
+            fault[2] = 0 if self._damaged(fault, self._state) else fault[2] + 1
+        self._open_faults = [f for f in self._open_faults if f[2] < STABLE_STEPS]
+
         # --- 4. Flag computation [Phase 4 + 5] ---
         # Several faults can fire in one step; each one sets its own flag.
         fired = set()
@@ -229,6 +244,8 @@ class StratosEnv:
             fired = {e.fault_type for e in self._injector.events_at(self._step_count)}
         if fault_event is not None:
             fired.add(fault_event.fault_type)
+        # A custom fault raises the flag of the built-in fault it looks like.
+        fired |= {FaultType(f.looks_like) for f in fired if isinstance(f, Fault) and f.looks_like}
         seu_flag     = int(FaultType.SEU in fired)
         latchup_flag = int(FaultType.LATCH_UP in fired)
         thermal_inj  = int(FaultType.THERMAL_RUNAWAY in fired)
@@ -281,7 +298,7 @@ class StratosEnv:
             "failure_reason":  reason,
             "done":            done,
             "fault_event":     fault_event,
-            "fault_type":      fault_event.fault_type.name if fault_event else None,
+            "fault_type":      fault_event.fault_type.value if fault_event else None,
             "fault_subsystem": fault_event.subsystem if fault_event else None,
             "fault_severity_level": fault_event.severity_level if fault_event else 0,
             "action":          resolved_action.name,
@@ -341,6 +358,25 @@ class StratosEnv:
     @property
     def history(self) -> List[dict]:
         return list(self._history)
+
+    @staticmethod
+    def _damaged(fault: list, state: SubsystemState) -> bool:
+        event, before, _ = fault
+        return not all(in_range(rule, getattr(before, rule[0]), getattr(state, rule[0]))
+                       for rule in recovery_rules(event.fault_type.value))
+
+    def _visible_damage(self, state: SubsystemState) -> Dict[FaultType, int]:
+        """Unrepaired faults by the class a diagnosis can name, with their severity."""
+        found: Dict[FaultType, int] = {}
+        for fault in self._open_faults:
+            kind = fault[0].fault_type
+            if isinstance(kind, Fault):
+                if not kind.looks_like:
+                    continue
+                kind = FaultType(kind.looks_like)
+            if self._damaged(fault, state):
+                found[kind] = max(found.get(kind, 0), fault[0].severity_level)
+        return found
 
     def true_observation(self) -> dict:
         """The internal observation without sensor noise, for graders and audit logs."""

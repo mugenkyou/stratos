@@ -193,7 +193,7 @@ model = PPO(
 
 config_label = f"  Config     : {config_file}" if config_file else ""
 print(f"\n{'='*60}")
-print(f"  STRATOS PPO Training")
+print("  STRATOS PPO Training")
 print(f"{'='*60}")
 if config_label:
     print(config_label)

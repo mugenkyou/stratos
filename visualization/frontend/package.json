@@ -15,6 +15,6 @@
   "devDependencies": {
     "@types/three": "^0.160.0",
     "typescript": "^5.3.3",
-    "vite": "^5.4.21"
+    "vite": "^7.3.8"
   }
 }

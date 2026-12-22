@@ -21,15 +21,13 @@ import tempfile
 
 import pytest
 
-from stratos.environment import StratosGymEnv, FaultInjector, INTENSITY_PROFILES
 from stratos.contracts import ACTION_NAMES
+from stratos.environment import INTENSITY_PROFILES, FaultInjector, StratosGymEnv
 from stratos.research.dataset import (
     DatasetBuilder,
-    TrajectoryLogger,
     ExperimentMetadata,
     generate_dataset_filename,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

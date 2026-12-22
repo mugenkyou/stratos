@@ -9,7 +9,11 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from stratos.contracts import (
-    PRIVILEGED_V1, CheckpointSpec, ContractError, check_checkpoint, get_contract,
+    PRIVILEGED_V1,
+    CheckpointSpec,
+    ContractError,
+    check_checkpoint,
+    get_contract,
 )
 from stratos.controllers.base import Controller, register_controller
 

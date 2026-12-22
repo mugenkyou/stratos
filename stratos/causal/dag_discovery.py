@@ -21,20 +21,13 @@ from __future__ import annotations
 import argparse
 import os
 import pickle
-from typing import Dict, List, Set
+from typing import Any, Dict, List, Set
 
+import networkx as nx
 import numpy as np
 import pandas as pd
-import networkx as nx
 
 from stratos.environment.state_model import OBS_KEYS
-
-try:
-    from causallearn.search.ConstraintBased.PC import pc
-    from causallearn.utils.cit import fisherz
-    _PC_OK = True
-except ImportError:
-    _PC_OK = False
 
 NODE_NAMES  = list(OBS_KEYS)
 FAULT_NODES = [7, 8, 9, 10, 11]
@@ -60,7 +53,7 @@ class CausalDAGLearner:
     def __init__(self, alpha: float = 0.05, max_samples: int = 50_000):
         self.alpha       = alpha
         self.max_samples = max_samples
-        self.dag: nx.DiGraph | None = None
+        self.dag: Any = None    # nx.DiGraph once fitted or loaded
         self.origin = "unknown"    # "learned" or "expert" after fit()
 
     def fit(self, data_path: str) -> nx.DiGraph:
@@ -70,7 +63,12 @@ class CausalDAGLearner:
             df = df.sample(n=self.max_samples, random_state=42)
         print(f"[DAG] {len(df):,} samples  ->  running PC (alpha={self.alpha})")
 
-        if not _PC_OK:
+        try:    # slow to import, and only needed here
+            from causallearn.search.ConstraintBased.PC import pc
+            from causallearn.utils.cit import fisherz
+        except ImportError:
+            pc = None
+        if pc is None:
             print("[DAG] causal-learn not installed — using expert DAG")
             self.dag, self.origin = build_expert_dag(), "expert"
         else:

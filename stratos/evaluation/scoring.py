@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Iterable, List, Sequence
+from typing import Any, Dict, List
 
 from stratos.evaluation.trajectory import EvaluationTrajectory
 from stratos.tasks.registry import resolve_task_bundle

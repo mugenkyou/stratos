@@ -28,38 +28,22 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 import numpy as np
 
 from stratos.contracts import COMMAND_TO_ACTION
-
-STABLE_STEPS = 5
-
-# fault -> (variable, direction, operating limit, tolerance)
-#   direction +1: recovered when value >= min(before, limit) - tolerance
-#   direction -1: recovered when value <= max(before, limit) + tolerance
-# Tolerances cover the physics noise (0.01 on temperature and voltage). Charge
-# lost from battery_level is left out: the simulator never recharges it.
-RECOVERY_RULES: Dict[str, tuple] = {
-    "SEU": (("cpu_health", +1, 1.0, 0.005), ("memory_integrity", +1, 1.0, 0.005)),
-    "LATCH_UP": (("temperature", -1, 0.0, 0.005), ("current_draw", -1, 0.45, 0.02)),
-    "THERMAL_RUNAWAY": (("cpu_temperature", -1, 0.60, 0.03),),
-    "MEMORY_CORRUPTION": (("memory_integrity", +1, 1.0, 0.005),),
-    "POWER_FAULT": (("voltage", +1, 1.0, 0.03), ("voltage", -1, 0.85, 0.03),
-                    ("battery_soc", +1, 1.0, 0.01)),
-}
+from stratos.environment.custom_faults import RECOVERY_RULES, STABLE_STEPS, in_range, recovery_rules  # noqa: F401
 
 
-def recovery_of(fault: str, step: int, truth: Mapping[str, np.ndarray],
+def recovery_of(fault: str, step: int, truth: Mapping[str, Any],
                 stable_steps: int = STABLE_STEPS) -> Dict[str, Any]:
     """
     Lifecycle of one fault event. truth[variable][t] is the true state after
     step t (t = 0 is the reset state); the fault fired during ``step``.
     """
-    ok, impact = None, 0.0
-    for variable, direction, limit, tolerance in RECOVERY_RULES[fault]:
+    ok: Any = None
+    impact = 0.0
+    for rule in recovery_rules(fault):
+        variable, direction = rule[:2]
         values = np.asarray(truth[variable], dtype=float)
         before, after = values[step - 1], values[step:]
-        if direction > 0:
-            within = after >= min(before, limit) - tolerance
-        else:
-            within = after <= max(before, limit) + tolerance
+        within = in_range(rule, before, after)
         impact = max(impact, float(direction * (before - after[0])))
         ok = within if ok is None else ok & within
     run = 0
@@ -242,11 +226,22 @@ def mission_grade(e: Episode) -> float:
     return float(get_grader(e.mission)(records))
 
 
+@register_metric("mission_score")
+def mission_score(e: Episode) -> float:
+    """
+    mission_grade, or 0 when the spacecraft was lost. The historical graders
+    read little more than the final memory state, so wrecking the spacecraft
+    can earn a high grade.
+    """
+    grade = mission_grade(e)
+    return grade if np.isnan(grade) or survival(e) else 0.0
+
+
 # ---------------------------------------------------------------------------
 # Aggregation
 # ---------------------------------------------------------------------------
 
-def bootstrap_ci(values: Sequence[float], resamples: int = 10_000, seed: int = 0,
+def bootstrap_ci(values: "Sequence[float] | np.ndarray", resamples: int = 10_000, seed: int = 0,
                  level: float = 0.95) -> Optional[List[float]]:
     """Percentile bootstrap interval of the mean. None with fewer than two values."""
     v = np.asarray(values, dtype=float)

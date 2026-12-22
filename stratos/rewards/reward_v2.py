@@ -35,8 +35,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple, Union
 
-from stratos.environment.actions import ActionType, ACTION_COSTS
-
+from stratos.environment.actions import ACTION_COSTS, ActionType
 
 # ---------------------------------------------------------------------------
 # Optimized weights for 1000-step survival training

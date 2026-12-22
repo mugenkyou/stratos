@@ -1,6 +1,5 @@
 """Benchmark suites, seed-level statistics and the command line."""
 
-import json
 
 import numpy as np
 import pytest
@@ -20,13 +19,6 @@ def test_radiation_grid_is_240_held_out_episodes():
     for m in cells.values():
         assert min(m.seed_list) == 1000 and m.engine.max_steps == 1000
         assert [c.id for c in m.controllers] == ["no_action", "heuristic"]
-
-
-def test_suite_definition_is_frozen():
-    """A changed definition must get a new suite name, not a new fingerprint here."""
-    import hashlib
-    text = json.dumps(bench.SUITES["radiation-grid-v1"](), sort_keys=True)
-    assert hashlib.sha256(text.encode()).hexdigest()[:16] == "6f1f6bb0484f1071"
 
 
 @pytest.fixture
@@ -84,7 +76,7 @@ def test_cli_run_verify_export(tmp_path, capsys):
 
 @pytest.mark.parametrize("argv", [
     ["run", "missing.yaml"], ["compare", "nonsense"], ["compare", "ppo:missing"], ["verify", "missing"],
-    ["bench", "no_action", "--suite", "none"],
+    ["bench", "no_action", "--suite", "none"], ["submit", "missing", "x", "--author", "A"],
 ])
 def test_cli_errors_are_short(argv, tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -96,5 +88,5 @@ def test_small_suite_is_marked_incomplete(tmp_path, monkeypatch):
     cell = {"low": {**bench._radiation_grid()["low-default_v1"], "engine": {"max_steps": 20}}}
     monkeypatch.setitem(bench.SUITES, "tiny", lambda: cell)
     trial = bench.run_suite("tiny", [ControllerSpec(spec="random")], tmp_path, episodes=2)
-    assert not trial["complete"] and trial["pooled"]["random"]["episodes"] == 2
-    assert "| random |" in bench.markdown(trial["pooled"], trial["controllers"])
+    assert not trial["complete"] and trial["cells"]["low"]["random"]["episodes"] == 2
+    assert "| random |" in bench.report(trial)

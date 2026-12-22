@@ -22,8 +22,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-from stratos.environment.actions import ActionType, ACTION_COSTS
-
+from stratos.environment.actions import ACTION_COSTS, ActionType
 
 # ---------------------------------------------------------------------------
 # Constants

@@ -17,6 +17,7 @@ import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -30,6 +31,7 @@ from stratos.contracts import ACTION_NAMES, OBS_V1, validate_action
 from stratos.controllers import Controller, make_controller
 from stratos.environment.diagnosis import FAULT_CLASSES
 from stratos.metrics import recovery_of, summarise
+from stratos.plugins import load_plugins
 from stratos.runner.manifest import ControllerSpec, Manifest
 from stratos.runner.scenario import build_env
 from stratos.store import LOGS, SCHEMA_VERSION, Run, StoreError, sha256, write_json
@@ -73,7 +75,8 @@ def run_episode(manifest: Manifest, spec: ControllerSpec, controller: Controller
     privileged = controller.track == "privileged"
     env = build_env(manifest, seed)
     steps, audit, faults = [], [], []
-    status, error, info = "completed", None, {}
+    status, error = "completed", None
+    info: Dict[str, Any] = {}
     terminated = truncated = False
     diagnosis = None
     started = time.perf_counter()
@@ -142,10 +145,11 @@ def run_episode(manifest: Manifest, spec: ControllerSpec, controller: Controller
                            **recovery_of(e.fault_type.value, step, truth_columns)})
     injector = env.core.injector
     if terminated and injector is not None and injector.schedule is not None:
-        for e in injector.schedule.events:
-            if t < e.step <= env.max_steps:
-                faults.append({**key, "event_id": f"{episode_id}-{e.step:05d}-{e.fault_type.value}",
-                               "fault": e.fault_type.value, "step": e.step, "severity": e.severity,
+        for planned in injector.schedule.events:
+            if t < planned.step <= env.max_steps:
+                name = planned.fault_type.value
+                faults.append({**key, "event_id": f"{episode_id}-{planned.step:05d}-{name}",
+                               "fault": name, "step": planned.step, "severity": planned.severity,
                                "subsystem": None, "outcome": "not_reached"})
     summary = {
         "controller_id": spec.id, "seed": seed, "episode_id": episode_id, "status": status,
@@ -223,7 +227,7 @@ def _provenance() -> Dict[str, Any]:
             packages[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             pass
-    return {"git": _git(), "python": platform.python_version(), "packages": packages,
+    return {"git": _git(), "plugins": load_plugins(), "python": platform.python_version(), "packages": packages,
             "hardware": {"system": platform.system(), "machine": platform.machine(),
                          "processor": platform.processor(), "cpus": os.cpu_count()}}
 
@@ -277,7 +281,7 @@ def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path |
             _cache[f"{run_id}/{spec.id}"] = controller
     meta.update(status="running", fingerprint=manifest.fingerprint,
                 manifest=manifest.model_dump(mode="json"), controllers=controllers,
-                provenance=_provenance(), checksums={}, episodes=[])
+                physics=asdict(manifest.engine.resolved()), provenance=_provenance(), checksums={}, episodes=[])
     write_json(directory / "run.json", meta)
 
     wanted = [(i, s) for i in range(len(manifest.controllers)) for s in manifest.seed_list]
@@ -298,7 +302,8 @@ def run(manifest: Manifest, out: "str | Path" = "runs", *, resume: "str | Path |
                     break
                 report(_run_part(text, i, seed, str(directory), run_id))
         elif todo:
-            with nullcontext(pool) if pool else worker_pool(manifest.runtime.workers) as active:
+            workers: Any = nullcontext(pool) if pool else worker_pool(manifest.runtime.workers)
+            with workers as active:
                 futures = [active.submit(_run_part, text, i, s, str(directory), run_id) for i, s in todo]
                 try:
                     for future in as_completed(futures):

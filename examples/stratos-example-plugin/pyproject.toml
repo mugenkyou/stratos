@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratos-example-plugin"
+version = "0.1.0"
+description = "Example STRATOS plugin: a controller, a fault, a preset, a metric, a reward and a mission"
+requires-python = ">=3.10"
+dependencies = ["stratos-fdir"]
+
+[project.entry-points."stratos.plugins"]
+example = "stratos_example_plugin"

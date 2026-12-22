@@ -1,0 +1,10 @@
+name: Proposal
+description: A new feature, controller, fault or benchmark track
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: {label: The problem}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What you suggest, description: "Could it be a plugin instead?"}
+    validations: {required: true}

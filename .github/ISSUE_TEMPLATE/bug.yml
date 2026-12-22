@@ -1,0 +1,13 @@
+name: Bug
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What happened, description: Include the full error message.}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: How to repeat it, description: A manifest and seed, or the command.}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Version and system, description: "`stratos --version`, Python version, operating system"}
+    validations: {required: true}

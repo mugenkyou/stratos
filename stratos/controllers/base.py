@@ -29,6 +29,10 @@ class Controller(ABC):
     def reset(self, seed: Optional[int] = None) -> None:
         """Start an episode. All controller randomness must come from this seed."""
 
+    def read(self, obs: np.ndarray) -> Dict[str, float]:
+        """The observation by field name, e.g. ``self.read(obs)["battery_soc"]``."""
+        return get_contract(self.track).as_dict(obs)
+
     @abstractmethod
     def act(self, obs: np.ndarray, info: Mapping[str, Any]) -> "int | str":
         """
@@ -76,6 +80,9 @@ def make_controller(spec: str, **params: Any) -> Controller:
     checkpoint or model file, e.g. "ppo:runs/models/ppo_medium_seed42".
     """
     name, _, path = spec.partition(":")
+    if name not in _REGISTRY:
+        from stratos.plugins import load_plugins
+        load_plugins()
     if name not in _REGISTRY:
         raise ValueError(f"Unknown controller {name!r}. Available: {', '.join(available_controllers())}")
     if path:

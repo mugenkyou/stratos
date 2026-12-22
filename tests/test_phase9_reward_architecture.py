@@ -12,10 +12,9 @@ Validates:
 
 import pytest
 
-from stratos.environment.actions import ActionType, ACTION_COSTS
-from stratos.rewards.reward_v1 import compute_reward, SURVIVAL_BONUS, FAILURE_PENALTY
+from stratos.environment.actions import ACTION_COSTS, ActionType
 from stratos.environment.gym_env import StratosGymEnv
-
+from stratos.rewards.reward_v1 import FAILURE_PENALTY, SURVIVAL_BONUS, compute_reward
 
 # ---------------------------------------------------------------------------
 # 1. ACTION_COSTS in actions module

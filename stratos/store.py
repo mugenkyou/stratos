@@ -87,8 +87,8 @@ class Run:
                 continue
             out.append(Episode(
                 controller=key[0], seed=key[1],
-                steps={c: steps[key][c].to_numpy() for c in steps[key]},
-                truth={c: audit[key][c].to_numpy() for c in audit[key]},
+                steps={str(c): steps[key][c].to_numpy() for c in steps[key]},
+                truth={str(c): audit[key][c].to_numpy() for c in audit[key]},
                 faults=faults.get(key, []), terminated=info["terminated"], status=info["status"],
                 reason=info["reason"], max_steps=info["max_steps"],
                 mission=self.meta["manifest"]["scenario"]["mission"],
