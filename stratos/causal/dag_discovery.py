@@ -21,14 +21,12 @@ from __future__ import annotations
 import argparse
 import os
 import pickle
-import sys
 from typing import Dict, List, Set
 
 import numpy as np
 import pandas as pd
 import networkx as nx
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from stratos.environment.state_model import OBS_KEYS
 
 try:
@@ -63,6 +61,7 @@ class CausalDAGLearner:
         self.alpha       = alpha
         self.max_samples = max_samples
         self.dag: nx.DiGraph | None = None
+        self.origin = "unknown"    # "learned" or "expert" after fit()
 
     def fit(self, data_path: str) -> nx.DiGraph:
         print(f"\n[DAG] Loading {data_path}")
@@ -73,12 +72,15 @@ class CausalDAGLearner:
 
         if not _PC_OK:
             print("[DAG] causal-learn not installed — using expert DAG")
-            self.dag = build_expert_dag()
+            self.dag, self.origin = build_expert_dag(), "expert"
         else:
             data  = df.values.astype(np.float64)
-            cg    = pc(data, alpha=self.alpha, indep_test=fisherz,
-                       stable=True, show_progress=True)
-            self.dag = self._adj_to_nx(cg.G.graph)
+            # A constant column (a fault that never fired) has no correlation
+            # with anything and makes the independence test singular.
+            varying = [i for i in range(data.shape[1]) if data[:, i].std() > 0]
+            cg    = pc(data[:, varying], alpha=self.alpha, indep_test=fisherz,
+                       stable=True, show_progress=False)
+            self.dag, self.origin = self._adj_to_nx(cg.G.graph, varying), "learned"
 
         print(f"[DAG] {self.dag.number_of_edges()} edges learned")
         self._print_fault_parents()
@@ -87,7 +89,7 @@ class CausalDAGLearner:
     def save(self, path: str) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "wb") as f:
-            pickle.dump({"dag": self.dag}, f)
+            pickle.dump({"dag": self.dag, "origin": self.origin}, f)
         print(f"[DAG] Saved -> {path}")
 
     @classmethod
@@ -96,6 +98,7 @@ class CausalDAGLearner:
             d = pickle.load(f)
         obj = cls()
         obj.dag = d["dag"]
+        obj.origin = d.get("origin", "unknown")
         return obj
 
     def get_fault_parents(self) -> Dict[int, List[int]]:
@@ -111,17 +114,17 @@ class CausalDAGLearner:
                     relevant.add(gp)
         return sorted(relevant)
 
-    def _adj_to_nx(self, adj: np.ndarray) -> nx.DiGraph:
-        n = len(NODE_NAMES)
+    def _adj_to_nx(self, adj: np.ndarray, columns: List[int]) -> nx.DiGraph:
+        """columns[i] is the node that row and column i of adj describe."""
         G = nx.DiGraph()
-        G.add_nodes_from(range(n))
-        for i in range(n):
-            for j in range(n):
+        G.add_nodes_from(range(len(NODE_NAMES)))
+        for i, a in enumerate(columns):
+            for j, b in enumerate(columns):
                 if i != j:
                     if adj[i, j] == -1 and adj[j, i] == 1:
-                        G.add_edge(i, j)
+                        G.add_edge(a, b)
                     elif adj[i, j] == 1 and adj[j, i] == 1 and i < j:
-                        G.add_edge(i, j)
+                        G.add_edge(a, b)
         return G
 
     def _print_fault_parents(self) -> None:

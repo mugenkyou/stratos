@@ -1,16 +1,14 @@
 /**
- * Fault Recovery Chart - Shows how Causal RL resolves faults over time
- * Displays fault injections, recovery actions, and reward trends
+ * Fault timeline: active faults, actions, verified recoveries and reward.
  */
 
-interface ChartDataPoint {
+export interface ChartDataPoint {
     step: number;
     faultCount: number;
-    recoveryAction: boolean;
+    action: boolean;       // the controller acted
     reward: number;
-    faultType?: string;
-    actionName?: string;
-    wasResolved?: boolean;  // Track if this step resolved a fault
+    newFault: boolean;
+    recovered: boolean;    // the server verified a recovery at this step
 }
 
 const MAX_DATA_POINTS = 100;
@@ -62,29 +60,8 @@ class FaultRecoveryChart {
         }
     }
     
-    public addDataPoint(
-        step: number,
-        faultCount: number,
-        recoveryAction: boolean,
-        reward: number,
-        faultType?: string,
-        actionName?: string
-    ): void {
-        // Detect if a fault was just resolved (previous had faults, this recovery action reduced them)
-        const prevPoint = this.dataPoints.length > 0 ? this.dataPoints[this.dataPoints.length - 1] : null;
-        const wasResolved = prevPoint && prevPoint.faultCount > 0 && faultCount < prevPoint.faultCount;
-        
-        this.dataPoints.push({
-            step,
-            faultCount,
-            recoveryAction,
-            reward,
-            faultType,
-            actionName,
-            wasResolved,
-        });
-        
-        // Keep only recent data points
+    public addDataPoint(point: ChartDataPoint): void {
+        this.dataPoints.push(point);
         if (this.dataPoints.length > MAX_DATA_POINTS) {
             this.dataPoints.shift();
         }
@@ -147,10 +124,10 @@ class FaultRecoveryChart {
         this.drawRewardLine(ctx, padding, chartHeight, xScale, maxReward);
         
         // Draw fault injection markers (red triangles)
-        this.drawFaultMarkers(ctx, padding, chartHeight, xScale);
+        this.drawFaultMarkers(ctx, padding, xScale);
         
         // Draw legend
-        this.drawLegend(ctx, width);
+        this.drawLegend(ctx);
     }
     
     private drawResolutionZones(
@@ -161,7 +138,7 @@ class FaultRecoveryChart {
     ): void {
         // Highlight areas where faults were resolved with green background
         this.dataPoints.forEach((point, i) => {
-            if (point.wasResolved) {
+            if (point.recovered) {
                 const x = padding.left + i * xScale;
                 ctx.fillStyle = CHART_COLORS.resolvedBg;
                 ctx.fillRect(x - xScale/2, padding.top, xScale, chartHeight);
@@ -169,7 +146,7 @@ class FaultRecoveryChart {
         });
     }
     
-    private drawLegend(ctx: CanvasRenderingContext2D, width: number): void {
+    private drawLegend(ctx: CanvasRenderingContext2D): void {
         ctx.font = '10px Consolas, monospace';
         ctx.textAlign = 'left';
         
@@ -185,7 +162,7 @@ class FaultRecoveryChart {
         ctx.arc(70, 8, 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        ctx.fillText('Recovery', 78, 11);
+        ctx.fillText('Action', 78, 11);
         
         // Reward indicator
         ctx.strokeStyle = CHART_COLORS.reward;
@@ -316,7 +293,7 @@ class FaultRecoveryChart {
         ctx.shadowBlur = 8;
         
         this.dataPoints.forEach((point, i) => {
-            if (point.recoveryAction) {
+            if (point.action) {
                 const x = padding.left + i * xScale;
                 const y = padding.top + chartHeight - 15;
                 
@@ -344,11 +321,10 @@ class FaultRecoveryChart {
     private drawFaultMarkers(
         ctx: CanvasRenderingContext2D,
         padding: { left: number; right: number; top: number; bottom: number },
-        chartHeight: number,
         xScale: number
     ): void {
         this.dataPoints.forEach((point, i) => {
-            if (point.faultType) {
+            if (point.newFault) {
                 const x = padding.left + i * xScale;
                 const y = padding.top + 15;
                 
@@ -386,17 +362,8 @@ export function initChart(): FaultRecoveryChart {
     return chartInstance;
 }
 
-export function addChartData(
-    step: number,
-    faultCount: number,
-    recoveryAction: boolean,
-    reward: number,
-    faultType?: string,
-    actionName?: string
-): void {
-    if (chartInstance) {
-        chartInstance.addDataPoint(step, faultCount, recoveryAction, reward, faultType, actionName);
-    }
+export function addChartData(point: ChartDataPoint): void {
+    chartInstance?.addDataPoint(point);
 }
 
 export function resetChart(): void {

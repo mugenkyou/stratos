@@ -1,0 +1,6 @@
+spec_version: 1
+name: stratos
+type: space
+runtime: fastapi
+app: stratos.server.app:app
+port: 7860

@@ -1,5 +1,5 @@
 """
-STRATOS — Phase 4: Expanded Fault Injection System
+STRATOS fault injection.
 fault_injection.py
 
 Revises fault injection from 2→5 active fault types with
@@ -38,8 +38,10 @@ Step cycle (inside StratosEnv.step):
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+import hashlib
+import json
+from dataclasses import dataclass, fields, replace
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
@@ -59,6 +61,20 @@ class FaultType(enum.Enum):
     TELEMETRY_CORRUPTION = "TELEMETRY_CORRUPTION"
 
 
+# Independent random streams derived from one episode seed.
+(PHYSICS_STREAM, FAULT_STREAM, SENSOR_STREAM, DIAGNOSIS_STREAM, _NOISE_STREAM,
+ _SCHEDULE_STREAM, SCENARIO_STREAM) = range(7)
+
+
+TRAINING_HOLDOUT_FAULTS = frozenset(
+    {
+        FaultType.TELEMETRY_CORRUPTION,
+        FaultType.LATCH_UP,
+        FaultType.POWER_FAULT,
+    }
+)
+
+
 # ---------------------------------------------------------------------------
 # Fault event record
 # ---------------------------------------------------------------------------
@@ -74,6 +90,7 @@ class FaultEvent:
     step              : int       — simulation timestep (= fault_timestamp)
     subsystem         : str       — primary affected subsystem label
     magnitude         : float     — sampled intensity (0–1 normalised)
+    severity_level    : int       — discrete severity level in [1, 3]
     fault_severity    : float     — alias for magnitude (dataset logging)
     fault_timestamp   : int       — alias for step (dataset logging)
     fault_subsystem   : str       — alias for subsystem (dataset logging)
@@ -83,6 +100,12 @@ class FaultEvent:
     step:           int
     subsystem:      str
     magnitude:      float
+    severity_level: int = 1
+
+    @property
+    def event_id(self) -> str:
+        """Unique within an episode: at most one event per type and step."""
+        return f"{self.step:05d}-{self.fault_type.value}"
 
     @property
     def fault_severity(self) -> float:
@@ -98,10 +121,12 @@ class FaultEvent:
 
     def as_dict(self) -> dict:
         return {
+            "event_id":         self.event_id,
             "fault_type":       self.fault_type.value,
             "step":             self.step,
             "subsystem":        self.subsystem,
             "magnitude":        round(self.magnitude, 6),
+            "severity_level":   int(self.severity_level),
             # Dataset logging fields
             "fault_severity":   round(self.magnitude, 6),
             "fault_timestamp":  self.step,
@@ -182,12 +207,79 @@ class RadiationProfile:
 
     seed: Optional[int] = None
 
+    @classmethod
+    def quiet(cls) -> "RadiationProfile":
+        """No random faults. Placed and scheduled faults keep their default size."""
+        rates = {f.name: 0.0 for f in fields(cls)
+                 if f.name.startswith(("p_", "base_")) or f.name == "radiation_intensity"}
+        return cls(**rates)
+
 
 # ---------------------------------------------------------------------------
-# Preset intensity profiles — REBALANCED for 1000-step survival target
+# Preset intensity profiles, in versioned sets
 # ---------------------------------------------------------------------------
 
-INTENSITY_PROFILES: Dict[str, RadiationProfile] = {
+# "original_v1": the first STRATOS rates. Aggressive; episodes are short.
+_ORIGINAL_V1: Dict[str, RadiationProfile] = {
+    "low": RadiationProfile(
+        radiation_intensity=0.5,
+        p_seu=0.01,        p_latchup=0.005,   p_telemetry=0.02,
+        seu_mag_range=(0.01, 0.06),
+        latchup_drain_range=(0.02, 0.06),
+        latchup_heat_range=(0.02, 0.07),
+        telemetry_noise_max=0.02,
+        base_seu_rate=0.02, base_latchup_rate=0.01,
+        base_thermal_rate=0.10, base_memory_rate=0.02, base_power_rate=0.02,
+        thermal_runaway_rate=0.03, memory_corruption_rate=0.03,
+        power_fault_voltage_noise=0.05, power_fault_battery_drain=0.01,
+        seed=None,
+    ),
+    "medium": RadiationProfile(
+        radiation_intensity=1.0,
+        p_seu=0.05,        p_latchup=0.02,    p_telemetry=0.08,
+        seu_mag_range=(0.02, 0.12),
+        latchup_drain_range=(0.04, 0.12),
+        latchup_heat_range=(0.05, 0.15),
+        telemetry_noise_max=0.05,
+        base_seu_rate=0.06, base_latchup_rate=0.03,
+        base_thermal_rate=0.20, base_memory_rate=0.08, base_power_rate=0.04,
+        thermal_runaway_rate=0.05, memory_corruption_rate=0.06,
+        power_fault_voltage_noise=0.10, power_fault_battery_drain=0.03,
+        seed=None,
+    ),
+    "high": RadiationProfile(
+        radiation_intensity=1.5,
+        p_seu=0.12,        p_latchup=0.06,    p_telemetry=0.18,
+        seu_mag_range=(0.05, 0.20),
+        latchup_drain_range=(0.08, 0.18),
+        latchup_heat_range=(0.10, 0.25),
+        telemetry_noise_max=0.10,
+        base_seu_rate=0.12, base_latchup_rate=0.06,
+        base_thermal_rate=0.35, base_memory_rate=0.15, base_power_rate=0.08,
+        thermal_runaway_rate=0.08, memory_corruption_rate=0.10,
+        power_fault_voltage_noise=0.15, power_fault_battery_drain=0.05,
+        seed=None,
+    ),
+    "storm": RadiationProfile(
+        # Solar particle event / worst-case SAA pass.
+        radiation_intensity=2.5,
+        p_seu=0.25,        p_latchup=0.12,    p_telemetry=0.35,
+        seu_mag_range=(0.10, 0.30),
+        latchup_drain_range=(0.12, 0.25),
+        latchup_heat_range=(0.15, 0.35),
+        telemetry_noise_max=0.25,
+        base_seu_rate=0.25, base_latchup_rate=0.12,
+        base_thermal_rate=0.60, base_memory_rate=0.30, base_power_rate=0.15,
+        thermal_runaway_rate=0.12, memory_corruption_rate=0.15,
+        power_fault_voltage_noise=0.25, power_fault_battery_drain=0.08,
+        seed=None,
+    ),
+}
+
+# "rebalanced_v1": rates reduced for 1000-step survival (commit 664f365). Its
+# "storm" is a copy of "high", so it has three distinct levels, not four. The
+# checkpoints and results in models/ were produced with this set.
+_REBALANCED_V1: Dict[str, RadiationProfile] = {
     "low": RadiationProfile(
         radiation_intensity=0.10,
         p_seu=0.001,       p_latchup=0.0005,  p_telemetry=0.002,
@@ -244,6 +336,154 @@ INTENSITY_PROFILES: Dict[str, RadiationProfile] = {
 }
 
 
+def _scaled_storm() -> RadiationProfile:
+    """rebalanced high x (original storm / original high), field by field."""
+    high, o_storm, o_high = _REBALANCED_V1["high"], _ORIGINAL_V1["storm"], _ORIGINAL_V1["high"]
+    values: Dict[str, object] = {}
+    for f in fields(RadiationProfile):
+        h, s, o = getattr(high, f.name), getattr(o_storm, f.name), getattr(o_high, f.name)
+        if f.name == "seed":
+            continue
+        if isinstance(h, tuple):
+            values[f.name] = tuple(round(a * b / c, 6) for a, b, c in zip(h, s, o))
+        else:
+            values[f.name] = round(h * s / o, 6)
+    return RadiationProfile(**values)
+
+
+# "rebalanced_v2" (default): rebalanced_v1 with a storm that is stronger than high.
+PROFILE_SETS: Dict[str, Dict[str, RadiationProfile]] = {
+    "original_v1": _ORIGINAL_V1,
+    "rebalanced_v1": _REBALANCED_V1,
+    "rebalanced_v2": {**_REBALANCED_V1, "storm": _scaled_storm()},
+}
+DEFAULT_PROFILE_SET = "rebalanced_v2"
+INTENSITY_PROFILES: Dict[str, RadiationProfile] = PROFILE_SETS[DEFAULT_PROFILE_SET]
+
+
+def get_profile(
+    name: str, seed: Optional[int] = None, profile_set: str = DEFAULT_PROFILE_SET
+) -> RadiationProfile:
+    """Return a complete copy of a named profile, with every field preserved."""
+    if profile_set not in PROFILE_SETS:
+        raise ValueError(f"Unknown profile set {profile_set!r}. Choose from: {', '.join(PROFILE_SETS)}")
+    profiles = PROFILE_SETS[profile_set]
+    if name not in profiles:
+        raise ValueError(f"Unknown radiation profile {name!r}. Choose from: {', '.join(profiles)}")
+    return replace(profiles[name], seed=seed)
+
+
+STATE_FAULTS: Tuple[FaultType, ...] = (
+    FaultType.SEU,
+    FaultType.LATCH_UP,
+    FaultType.THERMAL_RUNAWAY,
+    FaultType.MEMORY_CORRUPTION,
+    FaultType.POWER_FAULT,
+)
+
+
+def fault_probabilities(p: RadiationProfile, state: SubsystemState) -> Dict[FaultType, float]:
+    """Per-step probability of each fault type in the given state."""
+    ri = p.radiation_intensity
+    t_pwr = float(state.power_temperature)
+    clip = lambda v: _clamp(v, lo=0.0, hi=1.0)  # noqa: E731
+    return {
+        FaultType.SEU:               max(clip(p.base_seu_rate * ri), p.p_seu),
+        FaultType.LATCH_UP:          max(clip(p.base_latchup_rate * ri * (1.0 + t_pwr)), p.p_latchup),
+        FaultType.THERMAL_RUNAWAY:   clip(p.base_thermal_rate * max(0.0, float(state.cpu_temperature) - 0.70)),
+        FaultType.MEMORY_CORRUPTION: clip(p.base_memory_rate * ri * (1.0 + float(int(state.seu_flag)))),
+        FaultType.POWER_FAULT:       clip(p.base_power_rate * (1.0 + t_pwr)),
+    }
+
+
+# ---------------------------------------------------------------------------
+# External fault schedule
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ScheduledFault:
+    step:       int
+    fault_type: FaultType
+    severity:   int
+    key:        int    # seeds the magnitude draw
+
+    def as_dict(self) -> dict:
+        return {"step": self.step, "fault_type": self.fault_type.value,
+                "severity": self.severity, "key": self.key}
+
+
+# Fault rates depend on temperature. A schedule must not depend on what a
+# controller does, so it uses this fixed, moderately stressed state.
+SCHEDULE_REFERENCE_STATE = SubsystemState(cpu_temperature=0.80, power_temperature=0.50)
+
+
+@dataclass(frozen=True)
+class FaultSchedule:
+    """
+    Fault events fixed before an episode starts.
+
+    Every controller given the same schedule meets the same faults at the same
+    steps with the same magnitudes, whatever it does. Paired comparisons rely
+    on this; without a schedule, fault rates react to the controller.
+    """
+
+    events: Tuple[ScheduledFault, ...] = ()
+
+    def __post_init__(self) -> None:
+        seen = set()
+        for e in self.events:
+            if e.fault_type not in STATE_FAULTS:
+                raise ValueError(f"{e.fault_type.value} cannot be scheduled")
+            if e.step < 1 or not 1 <= e.severity <= 3:
+                raise ValueError(f"Invalid scheduled fault: {e}")
+            if (e.step, e.fault_type) in seen:
+                raise ValueError(f"Duplicate {e.fault_type.value} at step {e.step}")
+            seen.add((e.step, e.fault_type))
+
+    @classmethod
+    def generate(
+        cls,
+        profile: RadiationProfile,
+        seed: int,
+        max_steps: int,
+        faults: Iterable[FaultType] = STATE_FAULTS,
+        severity_increment_prob: float = 0.15,
+    ) -> "FaultSchedule":
+        probs = fault_probabilities(profile, SCHEDULE_REFERENCE_STATE)
+        allowed = set(faults)
+        rng = np.random.default_rng([seed, _SCHEDULE_STREAM])
+        # Draw for every type, so leaving one out does not move the others.
+        rolls = rng.random((max_steps, len(STATE_FAULTS)))
+        bumps = rng.random((max_steps, len(STATE_FAULTS), 2)) < severity_increment_prob
+        keys = rng.integers(0, 2**31 - 1, (max_steps, len(STATE_FAULTS)))
+        return cls(tuple(
+            ScheduledFault(t + 1, f, 1 + int(bumps[t, i].sum()), int(keys[t, i]))
+            for t in range(max_steps)
+            for i, f in enumerate(STATE_FAULTS)
+            if f in allowed and rolls[t, i] < probs[f]
+        ))
+
+    def at(self, step: int) -> Dict[FaultType, ScheduledFault]:
+        return {e.fault_type: e for e in self.events if e.step == step}
+
+    def as_records(self) -> List[dict]:
+        return [e.as_dict() for e in self.events]
+
+    @classmethod
+    def from_records(cls, records: Iterable[dict]) -> "FaultSchedule":
+        return cls(tuple(
+            ScheduledFault(int(r["step"]), FaultType(r["fault_type"]),
+                           int(r.get("severity", 1)), int(r.get("key", 0)))
+            for r in records
+        ))
+
+    @property
+    def fingerprint(self) -> str:
+        """Short hash of the events; equal schedules have equal fingerprints."""
+        blob = json.dumps(self.as_records(), sort_keys=True).encode()
+        return hashlib.sha256(blob).hexdigest()[:16]
+
+
 # ---------------------------------------------------------------------------
 # Fault injector
 # ---------------------------------------------------------------------------
@@ -262,21 +502,51 @@ class FaultInjector:
     Parameters
     ----------
     profile : RadiationProfile
+    training_mode : bool
+        True suppresses the held-out fault types, for generalisation studies.
+        Off by default: a missing fault type must be an explicit choice.
+    holdout_faults : set[FaultType] | None
+        Types suppressed in training mode. None uses TRAINING_HOLDOUT_FAULTS.
+    schedule : FaultSchedule | None
+        Fixed fault events. None samples faults from the state as it evolves.
     """
 
-    def __init__(self, profile: RadiationProfile) -> None:
+    def __init__(
+        self,
+        profile: RadiationProfile,
+        training_mode: bool = False,
+        holdout_faults: Optional[set[FaultType]] = None,
+        severity_increment_prob: float = 0.15,
+        schedule: Optional[FaultSchedule] = None,
+    ) -> None:
         self._profile = profile
-        self._rng: np.random.Generator = self._make_rng()
+        self._seed: Optional[int] = None
+        self.schedule = schedule
+        self._make_rngs()
         self._fault_log: List[FaultEvent] = []
+        self.training_mode = bool(training_mode)
+        self._training_holdout_faults = (
+            set(holdout_faults) if holdout_faults is not None else set(TRAINING_HOLDOUT_FAULTS)
+        )
+        self._severity_increment_prob = float(_clamp(severity_increment_prob, lo=0.0, hi=1.0))
+        self._active_fault_severity: Dict[FaultType, int] = {}
+        self._forced: Dict[FaultType, int] = {}
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def reset(self) -> None:
-        """Re-seed the RNG and clear the fault log. Call at episode start."""
-        self._rng = self._make_rng()
+    def reset(self, seed: Optional[int] = None) -> None:
+        """
+        Clear the fault log and re-seed. A given seed replaces the profile's
+        seed; without one, the previous seed is replayed.
+        """
+        if seed is not None:
+            self._seed = int(seed)
+        self._make_rngs()
         self._fault_log = []
+        self._active_fault_severity = {}
+        self._forced = {}
 
     def sample(
         self,
@@ -301,82 +571,36 @@ class FaultInjector:
         -------
         (perturbed_state, primary_fault_event | None)
         """
-        p    = self._profile
-        ri   = p.radiation_intensity
-        t_cpu  = float(state.cpu_temperature)
-        t_pwr  = float(state.power_temperature)
-        s_flag = int(state.seu_flag)
+        scheduled = self.schedule.at(step) if self.schedule is not None else None
+        if scheduled is not None:
+            rolled = {f: f in scheduled for f in STATE_FAULTS}
+        else:
+            probs = fault_probabilities(self._profile, state)
+            rolled = {f: self._rng.random() < probs[f] for f in STATE_FAULTS}
+        for f in STATE_FAULTS:
+            if self._is_holdout_during_training(f):
+                rolled[f] = False
+        forced, self._forced = self._forced, {}
+        rolled.update(dict.fromkeys(forced, True))
 
-        # State-dependent probabilities — take the MAX of the computed rate
-        # and the legacy static probability, so:
-        #   - Old tests that set p_seu=1.0 still guarantee fires (legacy path)
-        #   - New state-driven experiments use the base_rate path
-        prob_seu_dynamic     = _clamp(p.base_seu_rate     * ri,                           lo=0, hi=1)
-        prob_latchup_dynamic = _clamp(p.base_latchup_rate * ri * (1.0 + t_pwr),           lo=0, hi=1)
-
-        prob_seu     = max(prob_seu_dynamic,     p.p_seu)
-        prob_latchup = max(prob_latchup_dynamic, p.p_latchup)
-        prob_thermal = _clamp(p.base_thermal_rate * max(0.0, t_cpu - 0.70),               lo=0, hi=1)
-        prob_mem_cor = _clamp(p.base_memory_rate  * ri * (1.0 + float(s_flag)),           lo=0, hi=1)
-        prob_power   = _clamp(p.base_power_rate   * (1.0 + t_pwr),                       lo=0, hi=1)
-
-        # Independent Bernoulli draws
-        roll_seu     = self._rng.random() < prob_seu
-        roll_latchup = self._rng.random() < prob_latchup
-        roll_thermal = self._rng.random() < prob_thermal
-        roll_mem_cor = self._rng.random() < prob_mem_cor
-        roll_power   = self._rng.random() < prob_power
-
-        # Copy state (preserve full Phase 2/3/5 fields)
-        new_state = SubsystemState(
-            battery_level=        state.battery_level,
-            temperature=          state.temperature,
-            cpu_health=           state.cpu_health,
-            communication_health= state.communication_health,
-            voltage=              state.voltage,
-            current_draw=         state.current_draw,
-            battery_soc=          state.battery_soc,
-            cpu_temperature=      state.cpu_temperature,
-            power_temperature=    state.power_temperature,
-            memory_integrity=     state.memory_integrity,
-            cpu_load=             state.cpu_load,
-            seu_flag=             state.seu_flag,
-            latchup_flag=         state.latchup_flag,
-            thermal_fault_flag=   state.thermal_fault_flag,
-            memory_fault_flag=    state.memory_fault_flag,
-            power_fault_flag=     state.power_fault_flag,
-            recent_fault_count=   state.recent_fault_count,
-        )
+        new_state = replace(state)
+        severity_levels = {**self._update_active_fault_severity(state, rolled, scheduled), **forced}
+        self._active_fault_severity.update(forced)
 
         primary_event: Optional[FaultEvent] = None
-
-        # Apply faults in priority order (all that rolled)
-        if roll_latchup:
-            new_state, event = self._apply_latchup(new_state, step)
-            self._fault_log.append(event)
-            if primary_event is None:
-                primary_event = event
-
-        if roll_seu:
-            new_state, event = self._apply_seu(new_state, step)
-            self._fault_log.append(event)
-            if primary_event is None:
-                primary_event = event
-
-        if roll_thermal:
-            new_state, event = self._apply_thermal_runaway(new_state, step)
-            self._fault_log.append(event)
-            if primary_event is None:
-                primary_event = event
-
-        if roll_mem_cor:
-            new_state, event = self._apply_memory_corruption(new_state, step)
-            self._fault_log.append(event)
-            if primary_event is None:
-                primary_event = event
-
-        if roll_power:
-            new_state, event = self._apply_power_fault(new_state, step)
+        appliers = (
+            (FaultType.LATCH_UP,          self._apply_latchup),
+            (FaultType.SEU,               self._apply_seu),
+            (FaultType.THERMAL_RUNAWAY,   self._apply_thermal_runaway),
+            (FaultType.MEMORY_CORRUPTION, self._apply_memory_corruption),
+            (FaultType.POWER_FAULT,       self._apply_power_fault),
+        )
+        for fault, apply in appliers:
+            if not rolled[fault]:
+                continue
+            planned = scheduled is not None and fault in scheduled
+            rng = np.random.default_rng(scheduled[fault].key) if planned else self._rng
+            new_state, event = apply(new_state, step, severity_levels.get(fault, 1), rng)
             self._fault_log.append(event)
             if primary_event is None:
                 primary_event = event
@@ -388,15 +612,17 @@ class FaultInjector:
         Sample sensor-level noise (TELEMETRY_CORRUPTION).
         True state is never modified here — obs-layer only.
         """
-        if self._rng.random() >= self._profile.p_telemetry:
+        if self._is_holdout_during_training(FaultType.TELEMETRY_CORRUPTION):
+            return None
+        if self._noise_rng.random() >= self._profile.p_telemetry:
             return None
 
         noise_max = self._profile.telemetry_noise_max
         noise = {
-            "battery_level":        float(self._rng.uniform(-noise_max, noise_max)),
-            "temperature":          float(self._rng.uniform(-noise_max, noise_max)),
-            "cpu_health":           float(self._rng.uniform(-noise_max, noise_max)),
-            "communication_health": float(self._rng.uniform(-noise_max, noise_max)),
+            "battery_level":        float(self._noise_rng.uniform(-noise_max, noise_max)),
+            "temperature":          float(self._noise_rng.uniform(-noise_max, noise_max)),
+            "cpu_health":           float(self._noise_rng.uniform(-noise_max, noise_max)),
+            "communication_health": float(self._noise_rng.uniform(-noise_max, noise_max)),
         }
 
         event = FaultEvent(
@@ -404,138 +630,37 @@ class FaultInjector:
             step=step,
             subsystem="telemetry",
             magnitude=noise_max,
+            severity_level=1,
         )
         self._fault_log.append(event)
         return noise
 
-    def inject_manual(
-        self,
-        fault_type: FaultType,
-        state: SubsystemState,
-        step: Optional[int] = None,
-        magnitude: float = 1.0,
-    ) -> Tuple[SubsystemState, FaultEvent]:
+    def force(self, fault: FaultType, severity: int = 1) -> None:
         """
-        Manually inject a fault into the state (for user-triggered events).
-        
-        Parameters
-        ----------
-        fault_type : FaultType
-            The type of fault to inject
-        state : SubsystemState
-            The current state to perturb
-        step : int, optional
-            Simulation step (defaults to current fault log length)
-        magnitude : float, optional
-            Per with the magnitude factor (0.0-1.0), affects fault severity
-            
-        Returns
-        -------
-        (new_state, fault_event) : Tuple[SubsystemState, FaultEvent]
+        Make a fault fire on the next step, through the same code as any other
+        fault. For interactive use; a benchmark places faults in its schedule.
         """
-        if step is None:
-            step = len(self._fault_log)
-        
-        # Copy state
-        new_state = SubsystemState(
-            battery_level=        state.battery_level,
-            temperature=          state.temperature,
-            cpu_health=           state.cpu_health,
-            communication_health= state.communication_health,
-            voltage=              state.voltage,
-            current_draw=         state.current_draw,
-            battery_soc=          state.battery_soc,
-            cpu_temperature=      state.cpu_temperature,
-            power_temperature=    state.power_temperature,
-            memory_integrity=     state.memory_integrity,
-            cpu_load=             state.cpu_load,
-            seu_flag=             state.seu_flag,
-            latchup_flag=         state.latchup_flag,
-            thermal_fault_flag=   state.thermal_fault_flag,
-            memory_fault_flag=    state.memory_fault_flag,
-            power_fault_flag=     state.power_fault_flag,
-            recent_fault_count=   state.recent_fault_count,
-        )
-        
-        # Apply based on type
-        if fault_type == FaultType.SEU:
-            lo, hi = self._profile.seu_mag_range
-            mag = float(self._rng.uniform(lo, hi)) * magnitude
-            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
-            new_state.seu_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.SEU, step=step,
-                subsystem="processing", magnitude=mag,
-            )
-        elif fault_type == FaultType.LATCH_UP:
-            d_lo, d_hi = self._profile.latchup_drain_range
-            h_lo, h_hi = self._profile.latchup_heat_range
-            drain = float(self._rng.uniform(d_lo, d_hi)) * magnitude
-            heat = float(self._rng.uniform(h_lo, h_hi)) * magnitude
-            new_state.battery_level = _clamp(new_state.battery_level - drain)
-            new_state.temperature = _clamp(new_state.temperature + heat)
-            new_state.latchup_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.LATCH_UP, step=step,
-                subsystem="power+thermal", magnitude=max(drain, heat),
-            )
-        elif fault_type == FaultType.THERMAL_RUNAWAY:
-            rate = self._profile.thermal_runaway_rate * magnitude
-            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
-            new_state.cpu_temperature = _clamp(new_state.cpu_temperature + mag)
-            new_state.thermal_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.THERMAL_RUNAWAY, step=step,
-                subsystem="thermal", magnitude=mag,
-            )
-        elif fault_type == FaultType.MEMORY_CORRUPTION:
-            rate = self._profile.memory_corruption_rate * magnitude
-            mag = float(self._rng.uniform(rate * 0.5, rate * 1.5))
-            new_state.memory_integrity = _clamp(new_state.memory_integrity - mag)
-            new_state.memory_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.MEMORY_CORRUPTION, step=step,
-                subsystem="memory", magnitude=mag,
-            )
-        elif fault_type == FaultType.POWER_FAULT:
-            vn = self._profile.power_fault_voltage_noise * magnitude
-            drain = self._profile.power_fault_battery_drain * magnitude
-            noise = float(self._rng.uniform(-vn, vn))
-            new_state.voltage = _clamp(new_state.voltage + noise)
-            new_state.battery_soc = _clamp(new_state.battery_soc - drain)
-            new_state.power_fault_flag = 1
-            event = FaultEvent(
-                fault_type=FaultType.POWER_FAULT, step=step,
-                subsystem="power", magnitude=abs(noise) + drain,
-            )
-        else:
-            # Fallback: treat as SEU
-            lo, hi = self._profile.seu_mag_range
-            mag = float(self._rng.uniform(lo, hi)) * magnitude
-            new_state.cpu_health = _clamp(new_state.cpu_health - mag)
-            event = FaultEvent(
-                fault_type=fault_type, step=step,
-                subsystem="unknown", magnitude=mag,
-            )
-        
-        self._fault_log.append(event)
-        return new_state, event
+        if fault not in STATE_FAULTS:
+            raise ValueError(f"{fault.value} cannot be injected")
+        if not 1 <= int(severity) <= 3:
+            raise ValueError(f"severity must be 1, 2 or 3, got {severity}")
+        self._forced[fault] = int(severity)
+
+    def set_profile(self, profile: RadiationProfile) -> None:
+        """Change the radiation in the middle of an episode. For interactive use."""
+        self._profile = profile
 
     def compute_probabilities(self, state: SubsystemState) -> Dict[str, float]:
         """
         Return the current state-dependent fault probabilities (for logging/debug).
         """
-        p   = self._profile
-        ri  = p.radiation_intensity
-        t_c = float(state.cpu_temperature)
-        t_p = float(state.power_temperature)
-        sf  = int(state.seu_flag)
+        probs = fault_probabilities(self._profile, state)
         return {
-            "p_seu":            _clamp(p.base_seu_rate    * ri,                         lo=0, hi=1),
-            "p_latchup":        _clamp(p.base_latchup_rate * ri * (1.0 + t_p),          lo=0, hi=1),
-            "p_thermal_runaway":_clamp(p.base_thermal_rate * max(0.0, t_c - 0.70),      lo=0, hi=1),
-            "p_memory_corrupt": _clamp(p.base_memory_rate  * ri * (1.0 + float(sf)),    lo=0, hi=1),
-            "p_power_fault":    _clamp(p.base_power_rate   * (1.0 + t_p),              lo=0, hi=1),
+            "p_seu":             probs[FaultType.SEU],
+            "p_latchup":         probs[FaultType.LATCH_UP],
+            "p_thermal_runaway": probs[FaultType.THERMAL_RUNAWAY],
+            "p_memory_corrupt":  probs[FaultType.MEMORY_CORRUPTION],
+            "p_power_fault":     probs[FaultType.POWER_FAULT],
         }
 
     @property
@@ -543,10 +668,27 @@ class FaultInjector:
         """All fault events recorded this episode (read-only copy)."""
         return list(self._fault_log)
 
+    def events_at(self, step: int) -> List[FaultEvent]:
+        """Every state fault that fired at a step, not only the primary one."""
+        return [e for e in self._fault_log if e.step == step and e.fault_type in STATE_FAULTS]
+
     @property
     def profile(self) -> RadiationProfile:
         """The active radiation profile."""
         return self._profile
+
+    @property
+    def training_mode(self) -> bool:
+        return self._training_mode
+
+    @training_mode.setter
+    def training_mode(self, value: bool) -> None:
+        self._training_mode = bool(value)
+
+    @property
+    def active_fault_severity(self) -> Dict[FaultType, int]:
+        """Current per-fault severity levels for active injected fault types."""
+        return dict(self._active_fault_severity)
 
     # ------------------------------------------------------------------
     # Private fault mechanics
@@ -556,18 +698,22 @@ class FaultInjector:
         self,
         state: SubsystemState,
         step:  int,
+        severity_level: int = 1,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[SubsystemState, FaultEvent]:
         """
         Single Event Upset: impulse drop to cpu_health.
         Sets seu_flag=1 so state_model physics adds memory damage next step.
         """
+        rng = rng or self._rng
         lo, hi    = self._profile.seu_mag_range
-        magnitude = float(self._rng.uniform(lo, hi))
+        severity_scale = 1.0 + 0.5 * (max(1, min(3, severity_level)) - 1)
+        magnitude = float(rng.uniform(lo, hi)) * severity_scale
         state.cpu_health = _clamp(state.cpu_health - magnitude)
         state.seu_flag   = 1
         event = FaultEvent(
             fault_type=FaultType.SEU, step=step,
-            subsystem="processing", magnitude=magnitude,
+            subsystem="processing", magnitude=magnitude, severity_level=max(1, min(3, severity_level)),
         )
         return state, event
 
@@ -575,22 +721,26 @@ class FaultInjector:
         self,
         state: SubsystemState,
         step:  int,
+        severity_level: int = 1,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[SubsystemState, FaultEvent]:
         """
         Latch-up: power surge + thermal spike.
         Sets latchup_flag=1 so state_model physics surges current_draw.
         """
+        rng = rng or self._rng
         d_lo, d_hi = self._profile.latchup_drain_range
         h_lo, h_hi = self._profile.latchup_heat_range
-        extra_drain = float(self._rng.uniform(d_lo, d_hi))
-        heat_spike  = float(self._rng.uniform(h_lo, h_hi))
+        severity_scale = 1.0 + 0.5 * (max(1, min(3, severity_level)) - 1)
+        extra_drain = float(rng.uniform(d_lo, d_hi)) * severity_scale
+        heat_spike  = float(rng.uniform(h_lo, h_hi)) * severity_scale
         state.battery_level  = _clamp(state.battery_level - extra_drain)
         state.temperature    = _clamp(state.temperature   + heat_spike)
         state.latchup_flag   = 1
         magnitude = max(extra_drain, heat_spike)
         event = FaultEvent(
             fault_type=FaultType.LATCH_UP, step=step,
-            subsystem="power+thermal", magnitude=magnitude,
+            subsystem="power+thermal", magnitude=magnitude, severity_level=max(1, min(3, severity_level)),
         )
         return state, event
 
@@ -598,19 +748,23 @@ class FaultInjector:
         self,
         state: SubsystemState,
         step:  int,
+        severity_level: int = 1,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[SubsystemState, FaultEvent]:
         """
         Thermal runaway: direct cpu_temperature spike.
         Sets thermal_fault_flag=1 for physics propagation.
         Effect: cpu_temperature += runaway_rate (absorbed by thermal equation).
         """
-        rate      = self._profile.thermal_runaway_rate
-        magnitude = float(self._rng.uniform(rate * 0.5, rate * 1.5))
+        rng = rng or self._rng
+        severity_scale = 1.0 + 0.5 * (max(1, min(3, severity_level)) - 1)
+        rate      = self._profile.thermal_runaway_rate * severity_scale
+        magnitude = float(rng.uniform(rate * 0.5, rate * 1.5))
         state.cpu_temperature    = _clamp(state.cpu_temperature    + magnitude)
         state.thermal_fault_flag = 1
         event = FaultEvent(
             fault_type=FaultType.THERMAL_RUNAWAY, step=step,
-            subsystem="thermal", magnitude=magnitude,
+            subsystem="thermal", magnitude=magnitude, severity_level=max(1, min(3, severity_level)),
         )
         return state, event
 
@@ -618,19 +772,23 @@ class FaultInjector:
         self,
         state: SubsystemState,
         step:  int,
+        severity_level: int = 1,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[SubsystemState, FaultEvent]:
         """
         Severe memory corruption: direct memory_integrity drop.
         Sets memory_fault_flag=1 for physics propagation.
         Effect: memory_integrity -= corruption_rate (more severe than SEU).
         """
-        rate      = self._profile.memory_corruption_rate
-        magnitude = float(self._rng.uniform(rate * 0.5, rate * 1.5))
+        rng = rng or self._rng
+        severity_scale = 1.0 + 0.5 * (max(1, min(3, severity_level)) - 1)
+        rate      = self._profile.memory_corruption_rate * severity_scale
+        magnitude = float(rng.uniform(rate * 0.5, rate * 1.5))
         state.memory_integrity = _clamp(state.memory_integrity - magnitude)
         state.memory_fault_flag = 1
         event = FaultEvent(
             fault_type=FaultType.MEMORY_CORRUPTION, step=step,
-            subsystem="memory", magnitude=magnitude,
+            subsystem="memory", magnitude=magnitude, severity_level=max(1, min(3, severity_level)),
         )
         return state, event
 
@@ -638,28 +796,77 @@ class FaultInjector:
         self,
         state: SubsystemState,
         step:  int,
+        severity_level: int = 1,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[SubsystemState, FaultEvent]:
         """
         Voltage regulator fault: voltage fluctuation + battery drain.
         Sets power_fault_flag=1 for physics propagation.
         Effect: voltage += noise, battery_soc -= drain.
         """
-        vn    = self._profile.power_fault_voltage_noise
-        drain = self._profile.power_fault_battery_drain
-        noise = float(self._rng.uniform(-vn, vn))
+        rng = rng or self._rng
+        severity_scale = 1.0 + 0.5 * (max(1, min(3, severity_level)) - 1)
+        vn    = self._profile.power_fault_voltage_noise * severity_scale
+        drain = self._profile.power_fault_battery_drain * severity_scale
+        noise = float(rng.uniform(-vn, vn))
         state.voltage      = _clamp(state.voltage      + noise)
         state.battery_soc  = _clamp(state.battery_soc  - drain)
         state.power_fault_flag = 1
         magnitude = abs(noise) + drain
         event = FaultEvent(
             fault_type=FaultType.POWER_FAULT, step=step,
-            subsystem="power", magnitude=magnitude,
+            subsystem="power", magnitude=magnitude, severity_level=max(1, min(3, severity_level)),
         )
         return state, event
+
+    def _is_holdout_during_training(self, fault_type: FaultType) -> bool:
+        return self.training_mode and fault_type in self._training_holdout_faults
+
+    def _update_active_fault_severity(
+        self,
+        state: SubsystemState,
+        rolled_faults: Dict[FaultType, bool],
+        scheduled: Optional[Dict[FaultType, ScheduledFault]] = None,
+    ) -> Dict[FaultType, int]:
+        updated: Dict[FaultType, int] = {}
+        for fault in STATE_FAULTS:
+            if self._is_holdout_during_training(fault):
+                continue
+            active_now = bool(rolled_faults.get(fault, False)) or self._state_fault_active(state, fault)
+            if not active_now:
+                continue
+            level = self._active_fault_severity.get(fault, 1)
+            if scheduled is not None:
+                if fault in scheduled:
+                    level = scheduled[fault].severity
+            elif level < 3 and (self._rng.random() < self._severity_increment_prob):
+                level += 1
+            updated[fault] = level
+        self._active_fault_severity = updated
+        return dict(updated)
+
+    @staticmethod
+    def _state_fault_active(state: SubsystemState, fault: FaultType) -> bool:
+        if fault == FaultType.SEU:
+            return bool(state.seu_flag)
+        if fault == FaultType.LATCH_UP:
+            return bool(state.latchup_flag)
+        if fault == FaultType.THERMAL_RUNAWAY:
+            return bool(state.thermal_fault_flag)
+        if fault == FaultType.MEMORY_CORRUPTION:
+            return bool(state.memory_fault_flag)
+        if fault == FaultType.POWER_FAULT:
+            return bool(state.power_fault_flag)
+        return False
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
-    def _make_rng(self) -> np.random.Generator:
-        return np.random.default_rng(self._profile.seed)
+    def _make_rngs(self) -> None:
+        seed = self._seed if self._seed is not None else self._profile.seed
+        if seed is None:
+            self._rng, self._noise_rng = np.random.default_rng(), np.random.default_rng()
+        else:
+            self._rng = np.random.default_rng([seed, FAULT_STREAM])
+            self._noise_rng = np.random.default_rng([seed, _NOISE_STREAM])

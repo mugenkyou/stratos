@@ -13,7 +13,6 @@ export interface SatelliteState {
         cpu_load: number;
         current_draw: number;
         memory_integrity: number;
-        signal_stability: number;
         voltage: number;
     };
     faults: {
@@ -27,7 +26,7 @@ export interface SatelliteState {
     step: number;
     episode: number;
     totalReward: number;
-    faultsRecovered: number;
+    faultsRecovered: number | null;    // null: hidden in this view
 }
 
 export interface Satellite {
@@ -746,7 +745,7 @@ export function updateSatellite(satellite: Satellite, state: SatelliteState, del
     });
     
     // Check for recovery action (action 1-6 and previous action was different)
-    if (state.action !== null && state.action > 0 && state.action <= 6 && state.action !== satellite.prevAction) {
+    if (state.action !== null && state.action > 0 && state.action < 7 && state.action !== satellite.prevAction) {
         playRecoverySound(satellite);
         // Flash recovery glow
         satellite.faultEffects.recoveryGlow.intensity = 5;

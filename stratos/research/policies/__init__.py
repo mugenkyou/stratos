@@ -8,6 +8,7 @@ from .baselines import (
     random_policy,
     make_random_policy,
     heuristic_policy,
+    telemetry_heuristic_policy,
     BASELINE_POLICIES,
 )
 
@@ -16,5 +17,6 @@ __all__ = [
     "random_policy",
     "make_random_policy",
     "heuristic_policy",
+    "telemetry_heuristic_policy",
     "BASELINE_POLICIES",
 ]

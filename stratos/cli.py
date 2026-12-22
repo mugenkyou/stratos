@@ -1,0 +1,155 @@
+"""The ``stratos`` command."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from stratos import __version__
+
+
+def _spec(text: str):
+    """[ID=]NAME[:PATH]"""
+    from stratos.runner import ControllerSpec
+    head, sep, rest = text.partition("=")
+    return ControllerSpec(spec=rest, id=head) if sep else ControllerSpec(spec=text)
+
+
+def _progress(done: int, total: int, episode: Dict[str, Any]) -> None:
+    note = "" if episode["status"] == "completed" else f"  {episode['status']}: {episode['error'] or ''}"
+    end = "\n" if note or not sys.stderr.isatty() and done == total else "\r"
+    if note or sys.stderr.isatty() or done == total:
+        print(f"{done}/{total} {episode['episode_id']}{note}", end=end, file=sys.stderr, flush=True)
+
+
+def _report(stored) -> None:
+    from stratos.bench import markdown
+    results = json.loads((stored.path / "results.json").read_text(encoding="utf-8"))
+    print(markdown(results["controllers"], stored.meta["controllers"]))
+    print(f"{results['status']}: {stored.path}")
+
+
+def _run(args) -> int:
+    from stratos.runner import Manifest, run
+    manifest = Manifest.load(args.manifest)
+    if args.workers:
+        manifest.runtime.workers = args.workers
+    stored = run(manifest, args.out, resume=args.resume, progress=_progress)
+    _report(stored)
+    return 0 if stored.meta["status"] == "completed" else 3
+
+
+def _compare(args) -> int:
+    from stratos.runner import Manifest, run
+    specs = [_spec(c) for c in args.controllers]
+    if all(s.id != "no_action" for s in specs):
+        specs.insert(0, _spec("no_action"))
+    manifest = Manifest(
+        name="compare", controllers=specs, reference="no_action",
+        engine={"preset": args.preset, "max_steps": args.max_steps},
+        scenario={"radiation": args.radiation}, seeds={"start": args.seed, "count": args.episodes},
+        runtime={"workers": args.workers or 1})
+    _report(run(manifest, args.out, progress=_progress))
+    return 0
+
+
+def _bench(args) -> int:
+    from stratos.bench import markdown, run_suite
+    summary = run_suite(args.suite, [_spec(c) for c in args.controllers], args.out,
+                        workers=args.workers or 1, episodes=args.episodes, progress=_progress)
+    print(markdown(summary["pooled"], summary["controllers"]))
+    if not summary["complete"]:
+        print("Trial run: not a complete benchmark result.")
+    return 0
+
+
+def _verify(args) -> int:
+    from stratos.runner import verify_results
+    from stratos.store import Run
+    changed = verify_results(Run.load(args.run))
+    print("results.json matches the logs" if not changed else f"DIFFERENT: {', '.join(changed)}")
+    return 1 if changed else 0
+
+
+def _export(args) -> int:
+    from stratos.store import Run
+    for path in Run.load(args.run).export_csv(args.out, audit=args.audit):
+        print(path)
+    return 0
+
+
+def _controllers(args) -> int:
+    from stratos.controllers import available_controllers
+    print("\n".join(available_controllers()))
+    return 0
+
+
+def _serve(args) -> int:
+    from stratos.server.dashboard import main
+    main(args.rest)
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="stratos", description="Satellite fault recovery experiments")
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name, handler, help):
+        p = commands.add_parser(name, help=help)
+        p.set_defaults(handler=handler)
+        return p
+
+    p = add("run", _run, "run a manifest file")
+    p.add_argument("manifest", type=Path)
+    p.add_argument("--resume", type=Path, help="continue this run directory")
+    p.add_argument("--workers", type=int)
+    p.add_argument("--out", default="runs")
+
+    p = add("compare", _compare, "compare controllers on the same faults")
+    p.add_argument("controllers", nargs="+", metavar="[ID=]NAME[:PATH]")
+    p.add_argument("--radiation", default="medium")
+    p.add_argument("--preset", default="default_v1")
+    p.add_argument("--episodes", type=int, default=10)
+    p.add_argument("--max-steps", type=int, default=1000)
+    p.add_argument("--seed", type=int, default=0, help="first seed")
+    p.add_argument("--workers", type=int)
+    p.add_argument("--out", default="runs")
+
+    p = add("bench", _bench, "run a benchmark suite")
+    p.add_argument("controllers", nargs="+", metavar="[ID=]NAME[:PATH]")
+    p.add_argument("--suite", default="radiation-grid-v1")
+    p.add_argument("--episodes", type=int, help="fewer seeds per cell, for a trial run")
+    p.add_argument("--workers", type=int)
+    p.add_argument("--out", default="runs/bench", help="run the same command again to continue")
+
+    p = add("verify", _verify, "recompute a run's results from its logs")
+    p.add_argument("run", type=Path)
+
+    p = add("export", _export, "write a run's logs as CSV")
+    p.add_argument("run", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--audit", action="store_true", help="include the hidden truth")
+
+    add("controllers", _controllers, "list controllers")
+    p = add("serve", _serve, "start the dashboard; see `stratos serve -- --help`")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
+
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["serve"]:    # its options belong to the dashboard's own parser
+        return _serve(argparse.Namespace(rest=[a for a in argv[1:] if a != "--"]))
+    args = parser.parse_args(argv)
+    from stratos.contracts import ContractError
+    from stratos.store import StoreError
+    try:
+        return args.handler(args)
+    except (ValueError, OSError, ContractError, StoreError) as exc:
+        print(f"stratos: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

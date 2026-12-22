@@ -1,20 +1,13 @@
 """
-STRATOS — Phase 4.2 + 5: Baseline Policies
-stratos/policies/baselines.py
+Baseline policies.
 
-Three reference policies for evaluating and comparing agent performance.
+Reference policies for evaluating and comparing agent performance.
 All policies follow the same callable interface:
 
-    policy(obs: np.ndarray) -> int   # returns ActionType int (0-3)
+    policy(obs: np.ndarray) -> int   # an action_v1 ID (0-7)
 
 They are stateless and can be passed directly to DatasetBuilder.collect()
 or StratosEnv.run().
-
-Action index mapping:
-    0 — DO_NOTHING
-    1 — REDUCE_LOAD
-    2 — RESET_CPU
-    3 — COOLING_MODE
 
 Phase 5 Observation vector layout (13D — index -> channel):
     0  — voltage
@@ -122,6 +115,26 @@ def heuristic_policy(obs: np.ndarray) -> int:
     return int(ActionType.DO_NOTHING)
 
 
+def telemetry_heuristic_policy(obs: np.ndarray) -> int:
+    """
+    Threshold policy for the default benchmark heuristic. Uses the first seven
+    fields, which obs_v1 and privileged_v1 share.
+
+    heuristic_policy() reads low CPU load as poor CPU health and resets the
+    computer. Load is not health, and each reset costs link quality, so under
+    normal load noise it can end a healthy mission. This policy only acts on a
+    reading that is out of range, and uses the cheapest action for it.
+    """
+    _, current, _, cpu_temperature, _, memory, _ = (float(v) for v in obs[:7])
+    if cpu_temperature > 0.80:
+        return int(ActionType.THERMAL_THROTTLING)
+    if memory < 0.80:
+        return int(ActionType.MEMORY_SCRUB)
+    if cpu_temperature > 0.70 or current > 0.70:
+        return int(ActionType.LOAD_SHEDDING)
+    return int(ActionType.NO_ACTION)
+
+
 # ---------------------------------------------------------------------------
 # Registry — maps name -> callable (for ExperimentRunner convenience)
 # ---------------------------------------------------------------------------
@@ -130,4 +143,5 @@ BASELINE_POLICIES = {
     "no_action":  no_action_policy,
     "random":     make_random_policy(),   # default un-seeded random
     "heuristic":  heuristic_policy,
+    "telemetry_heuristic": telemetry_heuristic_policy,
 }

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratos-fdir"
+description = "Satellite fault detection, isolation and recovery: simulator, controllers and benchmark"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dynamic = ["version"]
+dependencies = [
+  "gymnasium>=0.29,<2",
+  "numpy>=1.26,<3",
+  "pandas>=2.0",
+  "pyarrow>=14",
+  "pydantic>=2.6,<3",
+  "pyyaml>=6",
+  "networkx>=3",
+]
+
+[project.optional-dependencies]
+rl = ["stable-baselines3>=2.3", "torch>=2.2"]
+causal = ["causal-learn>=0.1.3.8"]
+llm = ["openai>=1.0"]
+llm-local = ["torch>=2.2", "transformers>=4.51", "accelerate>=0.30", "peft>=0.11"]
+openenv = ["openenv-core>=0.2.3"]
+lab = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
+panel = ["streamlit>=1.32", "plotly>=5", "stratos-fdir[rl]"]
+all = ["stratos-fdir[rl,causal,llm,openenv,lab]"]
+dev = ["pytest>=8", "httpx>=0.27", "stratos-fdir[all]"]
+
+[project.scripts]
+stratos = "stratos.cli:main"
+stratos-openenv = "stratos.server.app:main"
+
+[project.urls]
+Repository = "https://github.com/mugenkyou/stratos"
+
+[tool.setuptools.dynamic]
+version = { attr = "stratos.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["stratos*"]
+
+[tool.setuptools.package-data]
+"stratos.server" = ["static/**/*"]

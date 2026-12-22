@@ -1,11 +1,12 @@
 {
-  "name": "stratos-earth-simulation",
-  "version": "1.0.0",
-  "description": "3D Earth Satellite Simulation with Causal RL Fault Recovery",
+  "name": "stratos-dashboard",
+  "version": "0.5.0",
+  "private": true,
+  "description": "STRATOS dashboard: 3D view, analysis and decision pages",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -14,6 +15,6 @@
   "devDependencies": {
     "@types/three": "^0.160.0",
     "typescript": "^5.3.3",
-    "vite": "^5.0.10"
+    "vite": "^5.4.21"
   }
 }

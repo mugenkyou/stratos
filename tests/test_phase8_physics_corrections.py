@@ -238,17 +238,15 @@ class TestIsolateSubsystem:
 
 class TestRewardBreakdown:
 
-    def test_reward_breakdown_in_stratos_env_info(self):
-        """stratos_env.step() info must contain reward_survival and reward_failure_penalty."""
+    def test_core_env_does_not_compute_rewards(self):
+        """Rewards come from stratos.rewards only, so no second formula can drift."""
         env = StratosEnv(max_steps=50)
-        env.reset()
-        _, done, info = env.step(ActionType.NO_ACTION)
-        assert "reward_survival" in info, "info must contain reward_survival"
-        assert "reward_failure_penalty" in info, "info must contain reward_failure_penalty"
+        _, _, info = env.step(ActionType.NO_ACTION)
+        assert not [k for k in info if k.startswith("reward")]
 
     def test_reward_breakdown_in_gym_env_info(self):
         """StratosGymEnv.step() info must contain all 3 reward components."""
-        env = StratosGymEnv()
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
         _, _, _, _, info = env.step(0)
         assert "reward_survival"         in info
@@ -257,33 +255,31 @@ class TestRewardBreakdown:
 
     def test_no_action_zero_action_cost(self):
         """NO_ACTION must have reward_action_cost == 0.0."""
-        env = StratosGymEnv()
+        env = StratosGymEnv(track="privileged")
         env.reset()
         _, _, _, _, info = env.step(ActionType.NO_ACTION)
         assert info["reward_action_cost"] == pytest.approx(0.0, abs=1e-6)
 
     def test_costly_action_has_nonzero_cost(self):
         """POWER_CYCLE (most expensive) must have reward_action_cost < 0."""
-        env = StratosGymEnv()
+        env = StratosGymEnv(track="privileged")
         env.reset()
         _, _, _, _, info = env.step(ActionType.POWER_CYCLE)
         assert info["reward_action_cost"] < 0.0
 
     def test_failure_penalty_on_terminal(self):
-        """reward_failure_penalty must be -50 on terminal failure, 0 otherwise."""
-        # Run until failure or timeout
-        env = StratosEnv(max_steps=5)
+        """V1 reward_failure_penalty is -50 on terminal failure, 0 otherwise."""
+        env = StratosGymEnv(track="privileged", reward_version="v1", max_steps=5,
+                            initial_state=SubsystemState(battery_level=0.1008))
         env.reset()
-        final_info = None
-        for _ in range(5):
-            _, done, info = env.step(ActionType.NO_ACTION)
-            final_info = info
-            if done:
-                break
-        assert final_info is not None
-        # If no failure occurred, penalty must be 0
-        if not info.get("done"):
-            assert final_info["reward_failure_penalty"] == pytest.approx(0.0, abs=1e-6)
+        penalties = []
+        terminated = truncated = False
+        while not (terminated or truncated):
+            _, _, terminated, truncated, info = env.step(ActionType.NO_ACTION)
+            penalties.append(info["reward_failure_penalty"])
+        assert terminated, "the battery must run out before the time limit"
+        assert penalties[-1] == pytest.approx(-50.0)
+        assert penalties[0] == 0.0
 
 
 # ---------------------------------------------------------------------------

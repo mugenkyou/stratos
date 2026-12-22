@@ -1,11 +1,13 @@
 """
-STRATOS — Phase 4 + 5: Dataset Generation
-trajectory_logger.py
+Dataset generation for training and causal analysis.
 
-Records full episode trajectories (true state + telemetry + faults + actions +
-rewards) and exports them as pandas DataFrames, CSV, or Parquet.
+Records episodes as pandas DataFrames, CSV or Parquet. The observation columns
+follow the environment's contract (11 telemetry or 13 privileged fields).
 
-Phase 5: observation vector expanded from 5 to 13 channels.
+These are research datasets: the true_* and fault_type columns hold hidden
+simulator truth. AUDIT_COLUMNS lists them, and split_audit=True writes them to a
+separate file. Benchmark runs use stratos.runner,
+which always separates them.
 
 Usage
 -----
@@ -36,8 +38,13 @@ import pandas as pd
 from stratos.environment.state_model import SubsystemState
 from stratos.environment.fault_injection import FaultEvent
 from stratos.environment.actions import ActionType
-from stratos.environment.stratos_env import OBS_KEYS
+from stratos.contracts import ACTION_NAMES, PRIVILEGED_V1, ObservationContract
 from .experiment_metadata import ExperimentMetadata
+
+# Bump when a column is added, removed or changes meaning.
+DATASET_SCHEMA_VERSION = 2
+AUDIT_COLUMNS = ("true_battery", "true_temperature", "true_cpu", "true_comms", "fault_type")
+KEY_COLUMNS = ("episode_id", "episode_seed", "step")
 
 
 # ---------------------------------------------------------------------------
@@ -51,6 +58,18 @@ def generate_dataset_filename(fmt: str = "parquet") -> str:
     """
     ts = datetime.now(timezone.utc).strftime("%Y_%m_%d_%H_%M")
     return f"stratos_dataset_{ts}.{fmt}"
+
+
+def dataset_columns(contract: ObservationContract) -> List[str]:
+    return [
+        "episode_id", "step",
+        *(f"obs_{k}" for k in contract.names),
+        *(f"next_obs_{k}" for k in contract.names),
+        *AUDIT_COLUMNS,
+        "action", "action_name", "policy_name",
+        "reward", "episode_return", "episode_length", "terminated", "truncated",
+        "episode_seed", "timestamp", "obs_contract", "reward_version", "schema_version",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -67,31 +86,23 @@ class TrajectoryLogger:
         Identifier embedded in every row of the output DataFrame.
     radiation_intensity : float
         Static radiation intensity channel value for this episode (0-1).
+    contract : ObservationContract
+        Layout of the logged observations; sets the obs_* column names.
     """
 
-    # 13 observation channels in OBS_KEYS order, prefixed with obs_
-    _OBS_COLUMNS = [f"obs_{k}" for k in OBS_KEYS]
-    _NEXT_OBS_COLUMNS = [f"next_obs_{k}" for k in OBS_KEYS]
+    COLUMNS = dataset_columns(PRIVILEGED_V1)
 
-    COLUMNS = [
-        "episode_id", "step",
-        # Observation (13 telemetry channels — may be noisy)
-        *_OBS_COLUMNS,
-        *_NEXT_OBS_COLUMNS,
-        # True internal state (Phase 1 core)
-        "true_battery", "true_temperature", "true_cpu", "true_comms",
-        # Fault metadata
-        "fault_type",
-        # Action metadata
-        "action", "action_name", "policy_name",
-        # RL quantities
-        "reward", "episode_return", "episode_length", "terminated", "truncated",
-    ]
-
-    def __init__(self, episode_id: int, radiation_intensity: float = 0.0, policy_name: str = "unknown") -> None:
+    def __init__(self, episode_id: int, radiation_intensity: float = 0.0,
+                 policy_name: str = "unknown",
+                 contract: ObservationContract = PRIVILEGED_V1,
+                 episode_seed: Optional[int] = None, reward_version: str = "") -> None:
         self._episode_id = episode_id
+        self._episode_seed = episode_seed
+        self._reward_version = reward_version
         self._radiation_intensity = radiation_intensity
         self._policy_name = policy_name
+        self._contract = contract
+        self.COLUMNS = dataset_columns(contract)
         self._rows: List[dict] = []
         self._episode_return = 0.0
 
@@ -112,24 +123,24 @@ class TrajectoryLogger:
 
         Parameters
         ----------
-        obs : np.ndarray, shape (13,)
-            Observation vector from StratosGymEnv (may include telemetry noise).
-        next_obs : np.ndarray, shape (13,)
+        obs : np.ndarray
+            Observation the action was chosen from, in contract order.
+        next_obs : np.ndarray
             Next observation vector after taking action.
         true_state : SubsystemState
             Unperturbed true satellite state at this step.
         fault_event : FaultEvent | None
             Fault that fired this step, or None.
         action : int
-            ActionType int value (0-3).
+            action_v1 ID (0-7).
         reward : float
         terminated : bool
         truncated : bool
         """
         # Build obs columns {obs_voltage: ..., obs_current_draw: ..., ...}
-        obs_row = {f"obs_{k}": float(obs[i]) for i, k in enumerate(OBS_KEYS)}
-        next_obs_row = {f"next_obs_{k}": float(next_obs[i]) for i, k in enumerate(OBS_KEYS)}
-        
+        obs_row = {f"obs_{k}": v for k, v in self._contract.as_dict(obs).items()}
+        next_obs_row = {f"next_obs_{k}": v for k, v in self._contract.as_dict(next_obs).items()}
+
         self._episode_return += float(reward)
 
         self._rows.append({
@@ -150,6 +161,11 @@ class TrajectoryLogger:
             "episode_length": step,
             "terminated":     bool(terminated),
             "truncated":      bool(truncated),
+            "episode_seed":   self._episode_seed,
+            "timestamp":      datetime.now(timezone.utc).isoformat(),
+            "obs_contract":   self._contract.name,
+            "reward_version": self._reward_version,
+            "schema_version": DATASET_SCHEMA_VERSION,
         })
 
     def to_dataframe(self) -> pd.DataFrame:
@@ -209,6 +225,7 @@ class DatasetBuilder:
         fmt: str = "parquet",
         policy_name: str = "random",
         extra_metadata: Optional[dict] = None,
+        split_audit: bool = False,
     ) -> pd.DataFrame:
         """
         Collect trajectory data across N episodes.
@@ -239,6 +256,9 @@ class DatasetBuilder:
             Human-readable policy label embedded in metadata JSON.
         extra_metadata : dict | None
             Additional key-value pairs to embed in the metadata JSON.
+        split_audit : bool
+            Write the hidden-truth columns to ``<name>_audit.<ext>`` and leave
+            them out of the main file. The returned DataFrame has both.
 
         Returns
         -------
@@ -264,6 +284,9 @@ class DatasetBuilder:
                 episode_id=ep_id,
                 radiation_intensity=self._env.radiation_intensity,
                 policy_name=policy_name,
+                contract=self._env.contract,
+                episode_seed=self._env.episode_seed,
+                reward_version=self._env.describe()["reward_version"],
             )
 
             terminated = truncated = False
@@ -281,8 +304,9 @@ class DatasetBuilder:
                 next_obs = obs
                 step += 1
 
-                # Retrieve fault event from info dictionary directly
-                fault_event = info.get("fault_event")
+                # From the engine: the public info of a telemetry env omits it.
+                events = self._env.core.events_at(step)
+                fault_event = events[0] if events else None
 
                 logger.log_step(
                     step=step,
@@ -305,22 +329,18 @@ class DatasetBuilder:
             if resolved_path is not None:
                 os.makedirs(os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".", exist_ok=True)
                 _, ext = os.path.splitext(resolved_path)
-                import pyarrow  # For checking, if parquet is used
-                
                 if ext.lower() == ".csv":
                     hdr = not os.path.exists(resolved_path)
                     ep_df.to_csv(resolved_path, mode='a', header=hdr, index=False)
                 else:
-                    # Parquet doesn't append easily, overwrite with all frames up to now
-                    try:
-                        pd.concat(all_frames[:ep_id+1], ignore_index=True).to_parquet(resolved_path, index=False)
-                    except ImportError:
-                        # Fallback to csv if pyarrow is missing
-                        csv_fallback = os.path.splitext(resolved_path)[0] + ".csv"
-                        hdr = not os.path.exists(csv_fallback)
-                        ep_df.to_csv(csv_fallback, mode='a', header=hdr, index=False)
+                    # Parquet has no append: rewrite with every episode so far.
+                    pd.concat(all_frames, ignore_index=True).to_parquet(resolved_path, index=False)
 
         df = pd.concat(all_frames, ignore_index=True)
+        if split_audit and resolved_path is not None:
+            base, ext = os.path.splitext(resolved_path)
+            self._write_dataset(df.drop(columns=list(AUDIT_COLUMNS)), resolved_path)
+            self._write_dataset(df[[*KEY_COLUMNS, *AUDIT_COLUMNS]], f"{base}_audit{ext}")
 
         # ------------------------------------------------------------------
         # Post-collection metadata save
@@ -370,9 +390,4 @@ class DatasetBuilder:
         if ext.lower() == ".csv":
             df.to_csv(path, index=False)
         else:
-            try:
-                import pyarrow  # noqa: F401
-                df.to_parquet(path, index=False)
-            except ImportError:
-                csv_fallback = os.path.splitext(path)[0] + ".csv"
-                df.to_csv(csv_fallback, index=False)
+            df.to_parquet(path, index=False)

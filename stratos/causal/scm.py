@@ -14,18 +14,16 @@ Policy logic (final):
 
 from __future__ import annotations
 
-import os
+import json
 import pickle
-import sys
-from typing import Dict, Tuple
+from pathlib import Path
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import networkx as nx
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-from stratos.environment.state_model import OBS_KEYS
 from stratos.environment.actions import ActionType
-from stratos.causal.dag_discovery import CausalDAGLearner, FAULT_NODES, NODE_NAMES
+from stratos.causal.dag_discovery import FAULT_NODES, NODE_NAMES
 
 ACTION_DO_EFFECTS: Dict[int, Dict[int, float]] = {
     0: {},
@@ -44,10 +42,19 @@ ACTION_BATTERY_COST = {
 
 
 class StructuralCausalModel:
-    """Linear SCM fitted from telemetry via OLS. Used for do-calculus."""
+    """
+    Linear SCM fitted from telemetry via OLS. Used for do-calculus.
 
-    def __init__(self, dag: nx.DiGraph):
+    graph_origin says where the DAG came from: "learned" (PC algorithm),
+    "expert" (the built-in fallback), "manual", or "unknown" for models saved
+    before the origin was recorded.
+    """
+
+    graph_origin = "unknown"    # class default: historical pickles lack the attribute
+
+    def __init__(self, dag: nx.DiGraph, graph_origin: str = "manual"):
         self.dag        = dag
+        self.graph_origin = graph_origin
         self.weights:   Dict[int, np.ndarray] = {}
         self.biases:    Dict[int, float]      = {}
         self.noise_std: Dict[int, float]      = {}
@@ -79,8 +86,10 @@ class StructuralCausalModel:
         obs:       np.ndarray,
         action:    int,
         n_samples: int = 500,
+        rng:       "np.random.Generator | None" = None,
     ) -> np.ndarray:
         """E[state | do(action=a), obs=s] via Monte Carlo."""
+        rng = rng if rng is not None else np.random.default_rng()
         if not self._fitted:
             result = obs.copy()
             for idx, delta in ACTION_DO_EFFECTS.get(action, {}).items():
@@ -110,7 +119,7 @@ class StructuralCausalModel:
             std      = self.noise_std[node]
             pa_vals  = np.column_stack([samples[:, p] for p in parents])
             pred     = pa_vals @ w + b
-            noise    = np.random.normal(0, std * 0.05, n_samples)
+            noise    = rng.normal(0, std * 0.05, n_samples)
             samples[:, node] = np.clip(pred + noise, 0.0, 1.0)
 
         return samples.mean(axis=0)
@@ -129,10 +138,18 @@ class PureCausalPolicy:
       6. 1 fault             -> do-calculus scores all 7 actions
     """
 
-    def __init__(self, scm: StructuralCausalModel):
+    def __init__(self, scm: StructuralCausalModel, track: str = "privileged",
+                 estimator_limits: Optional[Dict[str, float]] = None):
         self.scm       = scm
+        self.track     = track    # which observations the equations were fitted on
+        self.estimator_limits = estimator_limits or {}
+        self.reset(0)
         self.n_actions = 7
         self._costs    = {0: 0.0, 1: 0.5, 2: 0.4, 3: 0.3, 4: 0.8, 5: 0.2, 6: 1.0}
+
+    def reset(self, seed: Optional[int] = None) -> None:
+        """Seed the Monte Carlo sampling."""
+        self._rng = np.random.default_rng(seed)
 
     def select_action(
         self,
@@ -191,7 +208,7 @@ class PureCausalPolicy:
         # ── Single fault — battery-weighted do-calculus ────────────────────────
         scores: Dict[int, float] = {}
         for a in range(self.n_actions):
-            predicted    = self.scm.do_intervene(obs, a, n_samples=300)
+            predicted    = self.scm.do_intervene(obs, a, n_samples=300, rng=self._rng)
             fault_score  = float(predicted[FAULT_NODES].sum())
             noop_penalty = 0.3 if a == 0 else 0.0
 
@@ -233,16 +250,45 @@ class PureCausalPolicy:
             "battery":             round(battery, 4),
         }
 
-    def save(self, path: str) -> None:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "wb") as f:
-            pickle.dump({"scm": self.scm}, f)
-        print(f"[Policy] Saved -> {path}")
+    def save(self, path: "str | Path") -> None:
+        """Write the policy as JSON. Unlike a pickle, it cannot run code when loaded."""
+        scm = self.scm
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "format": "stratos-causal-v1",
+            "track": self.track,
+            "graph_origin": scm.graph_origin,
+            "nodes": NODE_NAMES,
+            "edges": sorted([int(a), int(b)] for a, b in scm.dag.edges),
+            # Weights follow this parent order.
+            "parents": {str(n): [int(p) for p in scm.dag.predecessors(n)] for n in scm.weights},
+            "weights": {str(n): np.asarray(w).tolist() for n, w in scm.weights.items()},
+            "biases": {str(n): b for n, b in scm.biases.items()},
+            "noise_std": {str(n): v for n, v in scm.noise_std.items()},
+            "estimator_limits": self.estimator_limits,
+        }, indent=1), encoding="utf-8")
 
     @classmethod
-    def load(cls, path: str) -> "PureCausalPolicy":
-        with open(path, "rb") as f:
-            d = pickle.load(f)
-        policy = cls(d["scm"])
-        print(f"[Policy] Loaded from {path}")
-        return policy
+    def load(cls, path: "str | Path") -> "PureCausalPolicy":
+        """
+        Load a policy. ``.pkl`` files are the historical format: they are
+        pickles, so only load ones you trust. They were fitted on privileged
+        data and do not say where their graph came from.
+        """
+        if str(path).endswith(".pkl"):
+            with open(path, "rb") as f:
+                return cls(pickle.load(f)["scm"])
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        if d.get("format") != "stratos-causal-v1" or d["nodes"] != NODE_NAMES:
+            raise ValueError(f"{path} is not a STRATOS causal policy")
+        dag = nx.DiGraph()
+        dag.add_nodes_from(range(len(NODE_NAMES)))
+        for node, parents in d["parents"].items():
+            dag.add_edges_from((p, int(node)) for p in parents)
+        scm = StructuralCausalModel(dag, d["graph_origin"])
+        scm.weights = {int(n): np.array(w) for n, w in d["weights"].items()}
+        scm.biases = {int(n): b for n, b in d["biases"].items()}
+        scm.noise_std = {int(n): v for n, v in d["noise_std"].items()}
+        scm._fitted = True
+        return cls(scm, d["track"], d["estimator_limits"])

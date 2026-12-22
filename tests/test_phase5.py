@@ -44,7 +44,7 @@ def _make_gym_env(profile_name: str = "medium", seed: int = 42,
         latchup_heat_range=p.latchup_heat_range,
         telemetry_noise_max=p.telemetry_noise_max, seed=seed,
     )
-    return StratosGymEnv(
+    return StratosGymEnv(track="privileged",
         fault_injector=FaultInjector(profile),
         max_steps=max_steps,
         seed=seed,
@@ -336,8 +336,9 @@ class TestLoggerColumns:
         # true_battery, true_temperature, true_cpu, true_comms = 4
         # fault_type = 1
         # action, action_name, policy_name, reward, episode_return, episode_length, terminated, truncated = 8
-        # Total = 2 + 13 + 13 + 4 + 1 + 8 = 41
-        assert len(TrajectoryLogger.COLUMNS) == 41
+        # schema 2 adds episode_seed, timestamp, obs_contract, reward_version, schema_version = 5
+        # Total = 2 + 13 + 13 + 4 + 1 + 8 + 5 = 46
+        assert len(TrajectoryLogger.COLUMNS) == 46
 
     def test_log_step_produces_correct_columns(self):
         logger = TrajectoryLogger(episode_id=0)

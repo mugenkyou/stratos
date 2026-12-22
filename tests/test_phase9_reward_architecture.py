@@ -26,11 +26,11 @@ class TestActionCostsCentralized:
     def test_action_costs_defined_in_actions_module(self):
         """ACTION_COSTS must be importable from stratos.environment.actions."""
         assert ACTION_COSTS is not None
-        assert len(ACTION_COSTS) == 7, f"Expected 7 entries, got {len(ACTION_COSTS)}"
+        assert len(ACTION_COSTS) == 8, f"Expected 8 entries, got {len(ACTION_COSTS)}"
 
     def test_all_7_actions_have_costs(self):
         """Every canonical action (0–6) must have a cost entry."""
-        for i in range(7):
+        for i in range(8):
             assert i in ACTION_COSTS, f"ACTION_COSTS missing entry for action {i}"
 
     def test_no_action_has_zero_cost(self):
@@ -64,7 +64,7 @@ class TestRewardModuleKeys:
 
     def test_reward_module_importable_from_gym_env(self):
         """Confirm reward_v1 and ACTION_COSTS are accessible via StratosGymEnv(v1) step."""
-        env = StratosGymEnv(reward_version="v1")
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
         _, _, _, _, info = env.step(0)
         assert "reward_survival"         in info
@@ -85,7 +85,7 @@ class TestRewardTotal:
 
     def test_reward_total_matches_component_sum(self):
         """total_reward must equal the sum of the 3 components."""
-        for action in range(7):
+        for action in range(8):
             for terminated in (False, True):
                 total, components = compute_reward(action, terminated)
                 expected = sum(components.values())
@@ -96,7 +96,7 @@ class TestRewardTotal:
 
     def test_survival_bonus_always_present(self):
         """reward_survival must always equal SURVIVAL_BONUS."""
-        for action in range(7):
+        for action in range(8):
             _, components = compute_reward(action, terminated=False)
             assert components["reward_survival"] == pytest.approx(SURVIVAL_BONUS)
 
@@ -124,7 +124,7 @@ class TestFailurePenalty:
 
     def test_failure_reward_dominates_survival(self):
         """Failure penalty must outweigh survival bonus for any action."""
-        for action in range(7):
+        for action in range(8):
             total, _ = compute_reward(action, terminated=True)
             assert total < 0.0, (
                 f"Failure reward for action {action} must be < 0: {total:.4f}"
@@ -139,9 +139,9 @@ class TestGymRewardIntegration:
 
     def test_gym_step_reward_components_in_info(self):
         """StratosGymEnv(v1) step info must contain all v1 reward component keys."""
-        env = StratosGymEnv(reward_version="v1")
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
-        for action in range(7):
+        for action in range(8):
             _, _, terminated, _, info = env.step(action)
             assert "reward_survival"         in info
             assert "reward_action_cost"      in info
@@ -151,7 +151,7 @@ class TestGymRewardIntegration:
 
     def test_gym_reward_equals_component_sum(self):
         """Reward returned by gym(v1) step must equal sum of v1 components in info."""
-        env = StratosGymEnv(reward_version="v1")
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
         _, reward, terminated, _, info = env.step(ActionType.LOAD_SHEDDING)
         component_sum = (
@@ -164,7 +164,7 @@ class TestGymRewardIntegration:
         )
 
     def test_gym_no_action_zero_action_cost(self):
-        env = StratosGymEnv(reward_version="v1")
+        env = StratosGymEnv(track="privileged", reward_version="v1")
         env.reset()
         _, _, _, _, info = env.step(ActionType.NO_ACTION)
         assert info["reward_action_cost"] == pytest.approx(0.0, abs=1e-9)
