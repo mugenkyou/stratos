@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Protocol
+from urllib.parse import urlsplit
 
 from stratos.agents.diagnostic_agent import DiagnosticAgent
 from stratos.agents.memory import Memory
@@ -113,8 +114,17 @@ BACKENDS: Dict[str, Callable[..., Backend]] = {
 }
 
 
+def _check_endpoint(url: Optional[str]) -> None:
+    """A manifest from someone else must not be able to send your API key to their server."""
+    if url is None or urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
+        return
+    if url not in os.environ.get("STRATOS_LLM_URLS", "").split(","):
+        raise ValueError(f"The API key would be sent to {url}. If you trust it, set STRATOS_LLM_URLS={url}")
+
+
 class _LLMController(Controller):
     def __init__(self, backend: "str | Backend" = "mock", **backend_params: Any) -> None:
+        _check_endpoint(backend_params.get("base_url"))
         self.backend = BACKENDS[backend](**backend_params) if isinstance(backend, str) else backend
         self._seed: Optional[int] = None
         self._decision: Dict[str, Any] = {}

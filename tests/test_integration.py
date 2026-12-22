@@ -3,6 +3,7 @@
 import socket
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -298,6 +299,51 @@ def test_model_errors_are_counted_not_hidden():
     assert controller.act(obs, {"step": 0, "diagnosis": None}) == "no_action"
     assert controller.decision["error"] == "TimeoutError"
     assert controller.describe()["model"] == "mock"
+
+
+@pytest.mark.parametrize("failure, error, requests", [("500", "InternalServerError", 2), ("slow", "APITimeoutError", 1)])
+def test_a_failing_model_server_is_retried_and_timed_out(failure, error, requests):
+    pytest.importorskip("openai")
+    seen, release = [], threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.path)
+            if failure == "slow":
+                release.wait(10)
+            self.send_response(500)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        controller = make_controller("llm", backend="openai", model="m", timeout_s=1, max_retries=requests - 1,
+                                     base_url=f"http://127.0.0.1:{server.server_port}/v1")
+        controller.reset(0)
+        obs, _ = gym_env().reset(seed=0)
+        start = time.monotonic()
+        assert controller.act(obs, {"step": 0, "diagnosis": None}) == "no_action"
+        assert controller.decision["error"] == error and len(seen) == requests
+        assert time.monotonic() - start < 8
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_manifest_cannot_send_the_key_to_an_unknown_server(monkeypatch):
+    pytest.importorskip("openai")
+    url = "https://models.example.org/v1"
+    monkeypatch.setenv("SOME_API_KEY", "secret")
+    settings = {"backend": "openai", "model": "m", "base_url": url, "api_key_env": "SOME_API_KEY"}
+    for bad in (url, url.replace("models", "localhost"), "https://localhost@models.example.org/v1"):
+        with pytest.raises(ValueError, match="STRATOS_LLM_URLS"):
+            make_controller("llm", **{**settings, "base_url": bad})
+    monkeypatch.setenv("STRATOS_LLM_URLS", url)
+    make_controller("llm", **settings)
 
 
 # --- diagnosis --------------------------------------------------------------
