@@ -64,7 +64,7 @@ def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> Strato
     """The episode's environment. It depends on the manifest and seed only."""
     scenario, engine = manifest.scenario, manifest.engine
     options: Dict[str, Any] = dict(reward_version=manifest.reward, physics=engine.resolved(), track=track,
-                   diagnosis_noise=scenario.diagnosis_noise)
+                                   diagnosis_noise=scenario.diagnosis_noise)
     if scenario.mission:
         from stratos.tasks import get_task
         task = get_task(scenario.mission)
@@ -72,6 +72,7 @@ def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> Strato
         injector = env.core.injector
         if injector is not None and scenario.schedule == "external":
             injector.schedule = FaultSchedule.generate(injector.profile, seed, task.max_steps)
+        env.core.diagnosis_model = scenario.diagnosis_model
         return env
 
     rng = np.random.default_rng([seed, SCENARIO_STREAM])
@@ -101,9 +102,11 @@ def build_env(manifest: Manifest, seed: int, track: str = "telemetry") -> Strato
         schedule = FaultSchedule(tuple(sorted(events, key=lambda e: (e.step, e.fault_type.value))))
     left_out = {f for f in FaultType if f.value not in scenario.fault_types} - {FaultType.TELEMETRY_CORRUPTION}
     used = dict.fromkeys([*scenario.fault_types, *(i.fault for i in scenario.injections)])
-    return StratosGymEnv(
+    env = StratosGymEnv(
         fault_injector=FaultInjector(
             profile, schedule=schedule, holdout_faults=left_out, training_mode=bool(left_out),
             custom_faults=[CUSTOM_FAULTS[f] for f in used if f in CUSTOM_FAULTS]),
         initial_state=_initial_state(manifest, rng), max_steps=engine.max_steps, seed=seed, **options,
     )
+    env.core.diagnosis_model = scenario.diagnosis_model
+    return env

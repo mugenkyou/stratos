@@ -118,6 +118,7 @@ class Scenario(_Model):
     initial: Initial = Field(default_factory=Initial)
     random_start: bool = False
     diagnosis_noise: float = Field(DEFAULT_DIAGNOSIS_NOISE, ge=0.0, le=1.0)
+    diagnosis_model: Literal["damage_v2", "flags_v1"] = "damage_v2"    # see stratos.environment.diagnosis
 
     @field_validator("mission")
     @classmethod
@@ -253,6 +254,12 @@ class Manifest(_Model):
         """Hash of everything that can change a result."""
         data = self.model_dump(mode="json", exclude={"name", "runtime"})
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+    @classmethod
+    def of_run(cls, meta: Dict[str, Any]) -> "Manifest":
+        """The manifest in a run.json. Runs older than diagnosis_model used flags_v1."""
+        stored = meta["manifest"]
+        return cls(**{**stored, "scenario": {"diagnosis_model": "flags_v1", **stored["scenario"]}})
 
     @classmethod
     def load(cls, path: "str | Path") -> "Manifest":

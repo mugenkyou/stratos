@@ -14,7 +14,7 @@ const METRICS: [string, string, number][] = [
   ["unsafe_action_rate", "Unsafe action rate", 4],
   ["diagnoses", "Diagnoses per episode", 1],
   ["decision_latency_ms", "Decision time (ms)", 3],
-  ["mission_grade", "Mission grade (historical)", 3],
+  ["mission_score", "Mission score (0 if lost)", 3],
 ];
 const PUBLIC_CHARTS: [string, string][] = [
   ["battery_soc", "Battery charge sensor (0 to 1)"],

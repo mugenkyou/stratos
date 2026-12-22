@@ -47,7 +47,7 @@ SENSORS = ("voltage", "current_draw", "battery_soc", "cpu_temperature", "power_t
            "memory_integrity", "cpu_load")
 FILES = ("run.json", "results.json", "steps.parquet", "audit.parquet", "faults.parquet")
 METRICS = ["recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
-           "diagnoses", "unnecessary_diagnoses", "decision_latency_ms", "mission_grade", "total_reward"]
+           "diagnoses", "unnecessary_diagnoses", "decision_latency_ms", "mission_score", "mission_grade", "total_reward"]
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ def lab_router(runs: Path, controllers: List[ControllerSpec], limits: Limits,
             meta = json.loads((path / "run.json").read_text(encoding="utf-8"))
         if job is None and meta is None:
             raise HTTPException(404, "no such run")
-        manifest = job.manifest if job else Manifest(**meta["manifest"])
+        manifest = job.manifest if job else Manifest.of_run(meta)
         total = len(manifest.controllers) * len(manifest.seed_list)
         status = job.status if job else meta["status"]
         if meta and meta["episodes"]:

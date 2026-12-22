@@ -80,18 +80,29 @@ class DiagnoseFirst(Controller):
     The only baseline that depends on the quality of the diagnosis report.
     """
 
-    REPAIR = {"memory": 2, "seu": 1, "latchup": 3, "thermal": 5, "power": 4}
-    PAUSE = 5    # steps for a repair to show in the telemetry
+    # An SEU damages the computer and the memory, so it needs a reset and then a
+    # scrub. No action repairs a power fault faster than waiting does.
+    REPAIR = {"memory": (2,), "seu": (1, 2), "latchup": (3,), "thermal": (5,)}
+    RESETS = 5    # per episode: each costs 0.1 of link quality, and losing the link ends the mission
+    PAUSE = 5     # steps for a repair to show in the telemetry
 
     def reset(self, seed=None):
-        self._previous, self._wait = None, 0
+        self._previous, self._wait, self._resets, self._queue = None, 0, 0, []
 
     def act(self, obs, info):
         now, before = self.read(obs), self._previous
         self._previous = now
         if info["diagnosis"]:
             self._wait = self.PAUSE
-            return self.REPAIR.get(info["diagnosis"]["top_fault"], 0)
+            self._queue = list(self.REPAIR.get(info["diagnosis"]["top_fault"], ()))
+        if self._queue:
+            action = self._queue.pop(0)
+            if action != 1:
+                return action
+            self._resets += 1
+            if self._resets <= self.RESETS:
+                return action
+            return self._queue.pop(0) if self._queue else 0
         self._wait = max(0, self._wait - 1)
         if before is None or self._wait:
             return 0

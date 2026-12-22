@@ -27,7 +27,7 @@ from stratos.runner.manifest import Manifest
 from stratos.store import Run, StoreError
 
 SHOWN = ("recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
-         "diagnoses", "decision_latency_ms", "mission_grade")
+         "diagnoses", "decision_latency_ms", "mission_score", "mission_grade")
 
 
 class _Model(BaseModel):
@@ -168,7 +168,7 @@ def resimulate(stored: Run, controller: str, episodes: Optional[int] = None) -> 
     and hidden value. Returns the differences found; an empty list means the
     logs are what this simulator produces for these actions.
     """
-    manifest = Manifest(**stored.meta["manifest"])
+    manifest = Manifest.of_run(stored.meta)
     spec = next(c for c in manifest.controllers if c.id == controller)
     done = [e for e in stored.meta["episodes"]
             if e["controller_id"] == controller and e["status"] == "completed"]
@@ -237,7 +237,7 @@ def board(directory: "str | Path", track: str = "hard") -> str:
     entries = [load_entry(p) for p in sorted(Path(directory).glob("*.yaml"))]
     if not entries:
         return "No entries yet.\n"
-    metric = "mission_grade" if track in ("medium", "mission-easy") else "recovery_rate"
+    metric = "mission_score" if track in ("medium", "mission-easy") else "recovery_rate"
 
     def text(entry, name, template="{:.3f}"):
         s = entry.results[track].metrics.get(name)
@@ -245,7 +245,7 @@ def board(directory: "str | Path", track: str = "hard") -> str:
             return "n/a"
         return template.format(s.mean) + (" [{}, {}]".format(*(template.format(v) for v in s.ci95)) if s.ci95 else "")
 
-    label = "Mission grade" if metric == "mission_grade" else "Recovery rate"
+    label = "Mission score" if metric == "mission_score" else "Recovery rate"
     lines = []
     for kind in ("telemetry", "privileged"):
         ranked = sorted((e for e in entries if e.track == kind and track in e.results),

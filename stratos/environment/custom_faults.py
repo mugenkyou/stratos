@@ -106,3 +106,33 @@ def register_fault(name: str):
         CUSTOM_FAULTS[name] = cls()
         return cls
     return decorator
+
+
+# How recovery is judged. Used to score a run and to decide what a diagnosis can see.
+STABLE_STEPS = 5
+
+# fault -> (variable, direction, operating limit, tolerance)
+#   direction +1: recovered when value >= min(before, limit) - tolerance
+#   direction -1: recovered when value <= max(before, limit) + tolerance
+# Tolerances cover the physics noise (0.01 on temperature and voltage). Charge
+# lost from battery_level is left out: the simulator never recharges it.
+RECOVERY_RULES: Dict[str, tuple] = {
+    "SEU": (("cpu_health", +1, 1.0, 0.005), ("memory_integrity", +1, 1.0, 0.005)),
+    "LATCH_UP": (("temperature", -1, 0.0, 0.005), ("current_draw", -1, 0.45, 0.02)),
+    "THERMAL_RUNAWAY": (("cpu_temperature", -1, 0.60, 0.03),),
+    "MEMORY_CORRUPTION": (("memory_integrity", +1, 1.0, 0.005),),
+    "POWER_FAULT": (("voltage", +1, 1.0, 0.03), ("voltage", -1, 0.85, 0.03),
+                    ("battery_soc", +1, 1.0, 0.01)),
+}
+
+
+def recovery_rules(fault: str) -> tuple:
+    return RECOVERY_RULES.get(fault) or CUSTOM_FAULTS[fault].recovery
+
+
+def in_range(rule: tuple, before: float, now):
+    """Is a damaged variable back in range? before is its value ahead of the fault."""
+    _, direction, limit, tolerance = rule
+    if direction > 0:
+        return now >= min(before, limit) - tolerance
+    return now <= max(before, limit) + tolerance

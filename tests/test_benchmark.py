@@ -17,7 +17,7 @@ GOLDEN = Path(__file__).parent / "data" / "engine_reference.json"
 
 
 @pytest.mark.parametrize("suite,expected", [
-    ("stratos-bench-1.0", "17136796748df0bc"),
+    ("stratos-bench-1.0", "8d5abd4c19219b64"),
     ("radiation-grid-v1", "6f1f6bb0484f1071"),
 ])
 def test_suite_definition_is_frozen(suite, expected):
@@ -105,7 +105,7 @@ def test_submission_round_trip(small_suite, entry, tmp_path, capsys):
 
 
 def test_inflated_result_is_found(small_suite, entry):
-    entry.results["hard"].metrics["recovery_rate"].mean = 1.0
+    entry.results["hard"].metrics["steps_to_recovery"].mean = 0.1
     assert any("do not follow from the logs" in p for p in leaderboard.score(entry, small_suite))
 
 

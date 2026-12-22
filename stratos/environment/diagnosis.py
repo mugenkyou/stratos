@@ -5,10 +5,17 @@ DIAGNOSE returns a report about the most severe active fault. Each field of
 the report is corrupted independently with probability ``noise``, so a
 controller has to weigh it against the telemetry. The truth, and which fields
 were corrupted, go to the audit log only.
+
+What counts as active depends on StratosEnv.diagnosis_model:
+  damage_v2   a fault whose damage is still out of range (the rules that also
+              score recovery), or whose flag is raised
+  flags_v1    only a fault whose flag is raised. Most flags last one step, so
+              a report one step later says "none" although the damage remains.
 """
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import Any, Dict, Mapping
 
 import numpy as np
@@ -35,9 +42,11 @@ TRENDS = ("falling", "steady", "rising")
 _CLEAN_MASS = 0.9    # probability an uncorrupted report gives the active faults
 
 
-def active_faults(state: SubsystemState, severity: Mapping[FaultType, int]) -> Dict[str, int]:
+def active_faults(state: SubsystemState, severity: Mapping[FaultType, int],
+                  damage: Mapping[FaultType, int] = MappingProxyType({})) -> Dict[str, int]:
     """Active fault names with severity, most severe first."""
-    found = {n: max(1, int(severity.get(t, 1))) for n, t, flag in _FAULTS if getattr(state, flag)}
+    found = {n: max(1, int(severity.get(t, 1)) if getattr(state, flag) else 0, damage.get(t, 0))
+             for n, t, flag in _FAULTS if getattr(state, flag) or t in damage}
     return dict(sorted(found.items(), key=lambda kv: -kv[1]))
 
 
@@ -47,9 +56,10 @@ def build_report(
     previous_cpu_temperature: float,
     noise: float,
     rng: np.random.Generator,
+    damage: Mapping[FaultType, int] = MappingProxyType({}),
 ) -> dict:
     """Return {"report": public fields, "truth": audit fields}."""
-    active = active_faults(state, severity)
+    active = active_faults(state, severity, damage)
     fault = next(iter(active), "none")
 
     weights = active or {"none": 1}

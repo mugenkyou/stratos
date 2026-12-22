@@ -42,13 +42,13 @@ def _radiation_grid() -> Dict[str, Dict[str, Any]]:
 
 _BENCH_METRICS = ("recovery_rate", "steps_to_recovery", "survival", "min_battery", "unsafe_action_rate",
                   "diagnoses", "unnecessary_diagnoses", "diagnosis_accuracy", "decision_latency_ms",
-                  "mission_grade", "total_reward")
+                  "mission_score", "mission_grade", "total_reward")
 
 
 def _bench_1_0() -> Dict[str, Dict[str, Any]]:
     def cell(max_steps=300, count=100, **scenario):
         return {"engine": {"preset": "default_v1", "max_steps": max_steps, "profile_set": "rebalanced_v2"},
-                "scenario": {"diagnosis_noise": 0.20, **scenario}, "reward": "v2",
+                "scenario": {"diagnosis_noise": 0.20, "diagnosis_model": "damage_v2", **scenario}, "reward": "v2",
                 "seeds": {"start": 1000, "count": count}, "metrics": list(_BENCH_METRICS)}
 
     paper = {"radiation": [0.1, 0.5], "concurrent": [1, 4], "random_start": True}
@@ -94,6 +94,8 @@ def manifests(suite: str, controllers: Sequence[ControllerSpec], workers: int = 
     controllers = [ControllerSpec(spec=r) for r in needed] + controllers
     for cell, settings in cells.items():
         settings = dict(settings)
+        if suite == "radiation-grid-v1":    # published before this setting existed
+            settings["scenario"] = {**settings["scenario"], "diagnosis_model": "flags_v1"}
         if episodes is not None:
             settings["seeds"] = {**settings["seeds"], "count": min(episodes, settings["seeds"]["count"])}
         yield cell, Manifest(name=f"{suite}-{cell}", controllers=controllers, reference=REFERENCE,
@@ -122,7 +124,7 @@ def run_suite(suite: str, controllers: Sequence[ControllerSpec], out: "str | Pat
 
 def is_official(suite: str, cell: str, stored: Run) -> bool:
     """True when a stored run is complete and uses the suite's exact settings."""
-    executed = Manifest(**stored.meta["manifest"])
+    executed = Manifest.of_run(stored.meta)
     ran = executed.model_dump(mode="json")
     expected = dict(manifests(suite, executed.controllers))[cell].model_dump(mode="json")
     ignored = ("name", "runtime", "stratos")
@@ -165,7 +167,8 @@ _COLUMNS = (("recovery_rate", "Recovery", "{:.3f}"), ("steps_to_recovery", "Step
             ("survival", "Survival", "{:.3f}"), ("min_battery", "Min battery", "{:.3f}"),
             ("unsafe_action_rate", "Unsafe actions", "{:.4f}"),
             ("decision_latency_ms", "Latency ms", "{:.3f}"))
-_GRADE = ("mission_grade", "Mission grade", "{:.3f}")
+_GRADE = ("mission_score", "Mission score", "{:.3f}")
+_HISTORICAL = ("mission_grade", "Historical grade", "{:.3f}")
 
 
 def _cell(stats: Dict[str, Any], template: str) -> str:
@@ -181,19 +184,19 @@ def markdown(summary: Dict[str, Any], tracks: Dict[str, Any]) -> str:
     """
     Result tables, telemetry and privileged controllers apart. Mean [95%
     interval]. A mission without fault events has no recovery rate and is
-    ordered by its historical grade.
+    ordered by its score: the historical grade, or 0 for a lost spacecraft.
     """
     lines: List[str] = []
     rows = list(summary.values())
-    graded = any(r["metrics"].get("mission_grade", {}).get("mean") is not None for r in rows)
+    graded = any(r["metrics"].get("mission_score", {}).get("mean") is not None for r in rows)
     recovers = any(r["metrics"]["recovery_rate"]["mean"] is not None for r in rows
                    if "recovery_rate" in r["metrics"])
-    key = "recovery_rate" if recovers or not graded else "mission_grade"
-    columns = [c for c in (*_COLUMNS, *([_GRADE] if graded else []))
+    key = "recovery_rate" if recovers or not graded else "mission_score"
+    columns = [c for c in (*_COLUMNS, *([_GRADE, _HISTORICAL] if graded else []))
                if all(c[0] in r["metrics"] for r in rows)]
     if not recovers and graded:
-        columns = [_GRADE, *(c for c in columns if c[0] not in ("recovery_rate", "steps_to_recovery", "mission_grade"))]
-    label = "Grade" if key == "mission_grade" else "Recovery"
+        columns = [_GRADE, *(c for c in columns if c[0] not in ("recovery_rate", "steps_to_recovery", "mission_score"))]
+    label = "Score" if key == "mission_score" else "Recovery"
     for track in ("telemetry", "privileged"):
         names = [n for n in summary if tracks[n]["track"] == track]
         if not names:
