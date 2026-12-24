@@ -20,6 +20,12 @@ eight actions. STRATOS then checks whether the spacecraft really recovered.
 - **Bring your own controller.** Rules, PPO, causal models and language models share one small interface.
 - **Repeatable.** The same settings and seed give the same episode.
 
+## Research paper protocol
+
+Run `stratos paper evaluate --method heuristic --episodes 10 --seeds 42 --out runs/paper-demo` for a CPU example.
+The [paper implementation](docs/paper.md) includes the dual-adapter Qwen3 policy, GRPO and matched PPO trainers,
+paired hard scenarios and safety analysis. It has a separate scoring protocol from STRATOS-Bench.
+
 ## Compare two strategies
 
 ![STRATOS Lab: results and telemetry of two controllers on the same faults](docs/images/lab.png)
