@@ -120,6 +120,12 @@ def _serve(args) -> int:
     return 0
 
 
+def _paper(args) -> int:
+    from stratos.paper.__main__ import main as run_paper
+    run_paper(args.rest)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stratos", description="Satellite fault recovery experiments")
     parser.add_argument("--version", action="version", version=__version__)
@@ -184,6 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("controllers", _controllers, "list controllers")
     add("plugins", _plugins, "list installed plugins and whether they loaded")
+    p = add("paper", _paper, "train or evaluate the paper protocol")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
     p = add("serve", _serve, "start STRATOS Lab and the live view; see `stratos serve -- --help`")
     p.add_argument("rest", nargs=argparse.REMAINDER)
     return parser
@@ -191,6 +199,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["paper"]:
+        try:
+            return _paper(argparse.Namespace(rest=argv[1:]))
+        except (ValueError, OSError, ImportError) as exc:
+            print(f"stratos paper: {exc}", file=sys.stderr)
+            return 2
     if argv[:1] == ["serve"]:    # its options belong to the dashboard's own parser
         return _serve(argparse.Namespace(rest=[a for a in argv[1:] if a != "--"]))
     args = build_parser().parse_args(argv)

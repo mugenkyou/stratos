@@ -23,8 +23,8 @@
 
 **The controllers**
 
-- The PPO policies are weak, there is no recurrent policy, and the learned causal graphs explain little.
-- The Qwen3 agent has not been benchmarked: its weights are private.
+- The published benchmark contains feedforward PPO policies. The separate [paper protocol](paper.md) adds an LSTM trainer.
+- The public STRATOS-Bench release excludes the private Qwen3 weights. The paper protocol can train new adapters.
 
 **The software**
 
